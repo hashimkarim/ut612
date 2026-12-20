@@ -15,4 +15,3 @@ path = "src/main.rs"
 ut612 = { path = "../ut612" }
 clap = { version = "4", features = ["derive", "env"] }
 ratatui = "0.30"
-tui-big-text = "0.8"
