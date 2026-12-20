@@ -53,6 +53,8 @@ if let Some(value) = reading.primary.value {
 - `read()` drops everything that arrived earlier, because the cable keeps old
   frames while no program reads them. `next_reading()` does not, for following
   the meter without gaps.
+- The meter sometimes sends one digit more than it shows: 0.1894 where the
+  display cuts it off at 0.189. Readings have every digit sent.
 - After a part is changed, the first readings can still be settling.
 - `value` is `None` when the display shows no number, such as `OL` with open
   leads. `state` says what it shows.

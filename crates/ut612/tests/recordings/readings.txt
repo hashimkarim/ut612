@@ -1,0 +1,22 @@
+# Frames from a real UT612, each under what its display showed at that moment.
+# Units are left out. The display can show a digit less than the frame has.
+
+# Nothing connected, auto mode.
+Lp OL, Q ----, 1 kHz
+00 0d e0 58 00 01 4e 20 39 43 02 32 c5 00 a2 0d 0a
+
+# A 5.5 kΩ resistor.
+DCR 5.488, hold
+00 0d 81 b8 00 04 15 70 13 00 00 4e 20 00 85 0d 0a
+
+# A 100 µF electrolytic, auto mode, at each frequency.
+Cs 104.29, D 0.347, 100 Hz, hold
+00 0d 61 18 00 02 28 bd 5a 00 01 0d 90 24 80 0d 0a
+Cs 86.80, D 0.093, 120 Hz, hold
+00 0d 61 38 00 02 21 e8 5a 00 01 03 a9 24 80 0d 0a
+Cs 84.77, D 0.189, 1 kHz, hold
+00 0d 61 58 00 02 21 1d 5a 00 01 07 66 24 80 0d 0a
+Cs 164.5, D 2.68, 10 kHz, hold
+00 0d 61 78 00 02 40 46 5a 80 01 0a 81 23 80 0d 0a
+Ls 0.794, Q 1.554, 100 kHz, hold
+00 0d 61 98 00 01 03 1a 2b 00 02 3c bb 24 80 0d 0a

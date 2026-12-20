@@ -40,12 +40,12 @@ pub struct Shown {
     pub quantity: Option<Quantity>,
     pub state: State,
     /// In plain ohms, henries, farads, percent or degrees, so 4.7 nF is
-    /// 4.7e-9. Can have one digit more than `text`. `None` unless `state` is
-    /// [`State::Number`].
+    /// 4.7e-9. `None` unless `state` is [`State::Number`].
     pub value: Option<f64>,
     /// `None` for D and Q, which have no unit.
     pub unit: Option<Unit>,
-    /// As on the display: `4.700 nF`, `OL`.
+    /// As on the display: `4.700 nF`, `OL`. The meter can send a digit more than
+    /// its display has room for; this has them all.
     pub text: String,
 }
 
@@ -133,14 +133,14 @@ impl Reading {
             4 => Some(Quantity::Theta),
             code => return Err(unknown("secondary quantity", code)),
         };
-        let shown = |quantity, at: usize, places| {
-            Shown::decode(quantity, [0, 1, 2, 3].map(|i| frame[at + i]), places)
+        let shown = |quantity, at: usize| {
+            Shown::decode(quantity, [0, 1, 2, 3].map(|i| frame[at + i]))
                 .map_err(|(what, code)| unknown(what, code))
         };
         Ok(Self {
             frequency: frequency.filter(|_| primary != Some(Quantity::Dcr)),
-            primary: shown(primary, 6, 4)?,
-            secondary: shown(secondary, 11, 3)?,
+            primary: shown(primary, 6)?,
+            secondary: shown(secondary, 11)?,
             auto_lcr: flag(5),
             hold: flag(0),
             relative: flag(1) || flag(2),
@@ -152,13 +152,10 @@ impl Reading {
 }
 
 impl Shown {
-    /// `bytes`: the count (high, low), unit and decimals, status. `places`: the
-    /// most decimals this line of the display has room for. The meter can send
-    /// one more, and its display cuts that off.
+    /// `bytes`: the count (high, low), unit and decimals, status.
     fn decode(
         quantity: Option<Quantity>,
         bytes: [u8; 4],
-        places: i32,
     ) -> std::result::Result<Self, (&'static str, u8)> {
         let [high, low, scope, status] = bytes;
         let state = match status & 0x1f {
@@ -198,13 +195,11 @@ impl Shown {
         let count = i16::from_be_bytes([high, low]);
         let decimals = i32::from(scope & 7);
         // Through text, so that 4.700 nF is exactly 4.7e-9.
-        let scaled =
-            |count: i16, power: i32| -> f64 { format!("{count}e{power}").parse().unwrap() };
+        let scaled = |power: i32| -> f64 { format!("{count}e{power}").parse().unwrap() };
         let text = match state {
             State::Number => {
-                let places = decimals.min(places);
-                let count = count / 10_i16.pow((decimals - places) as u32);
-                format!("{:.*}{suffix}", places as usize, scaled(count, -places))
+                let digits = decimals as usize;
+                format!("{:.digits$}{suffix}", scaled(-decimals))
             }
             State::Blank => String::new(),
             State::Dashes => "----".into(),
@@ -219,7 +214,7 @@ impl Shown {
         Ok(Self {
             quantity,
             state,
-            value: (state == State::Number).then(|| scaled(count, power - decimals)),
+            value: (state == State::Number).then(|| scaled(power - decimals)),
             unit,
             text,
         })

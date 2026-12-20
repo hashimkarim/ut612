@@ -51,15 +51,7 @@ fn unit_code_4_also_means_no_unit() {
     // Sent by a UT612 measuring a 100 µF electrolytic.
     let r = decode("00 0d 61 58 00 02 21 1d 5a 00 01 07 66 24 80 0d 0a");
     assert_eq!(r.secondary.unit, None);
-    assert_eq!(r.to_string(), "Cs 84.77 µF, D 0.189, 1 kHz, hold");
-}
-
-#[test]
-fn the_small_value_has_a_digit_more_than_the_display_shows() {
-    // Sent by a UT612 that showed 0.093: it cuts the digit off.
-    let r = decode("00 0d 61 38 00 02 21 e8 5a 00 01 03 a9 24 80 0d 0a");
-    assert_eq!(r.secondary.value, Some(0.0937));
-    assert_eq!(r.secondary.text, "0.093");
+    assert_eq!(r.to_string(), "Cs 84.77 µF, D 0.1894, 1 kHz, hold");
 }
 
 #[test]
