@@ -21,11 +21,12 @@ pub struct Reading {
     pub auto_lcr: bool,
     /// HOLD: the value is frozen, not live.
     pub hold: bool,
-    /// Relative mode: not the plain value of the part.
+    /// Relative mode: `secondary` is the deviation from a stored reference in
+    /// percent, and `primary` can be that reference instead of the part.
     pub relative: bool,
     /// Open/short calibration is running.
     pub calibrating: bool,
-    /// Sorting mode: comparing parts with a reference.
+    /// Sorting mode: `primary` is pass or fail, `secondary` the part.
     pub sorting: bool,
     /// The frame this came from.
     #[serde(serialize_with = "as_hex")]

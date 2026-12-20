@@ -12,7 +12,7 @@ frequency.
 ## Hookup
 
 1. Plug the cable into the meter and the PC.
-2. Turn on USB mode on the meter. It sends nothing until then.
+2. Press the USB button on the meter. It sends nothing until then.
 
 The meter is a USB HID device (`10c4:ea80`, a Silicon Labs CP2110), not a
 serial port, so there is no `/dev/ttyUSB`. On Linux your user needs read and
@@ -57,7 +57,7 @@ if let Some(value) = reading.primary.value {
 - `value` is `None` when the display shows no number, such as `OL` with open
   leads. `state` says what it shows.
 - Check `hold`, `relative`, `calibrating` and `sorting` before trusting a value:
-  in those modes it is not the plain, live value of the part.
+  in those modes it can be something other than the live value of the part.
 
 ## Checked on a real meter
 
