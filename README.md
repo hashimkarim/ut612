@@ -1,29 +1,45 @@
-# ut612
+<p align="center">
+  <picture><source media="(prefers-color-scheme: dark)" srcset="assets/header-dark.svg"><img src="assets/header-light.svg" width="100%" alt="ut612 — LCR meter over USB, from Rust, C, Python, the command line or MCP"></picture>
+</p>
 
-Readings from a UNI-T UT612 LCR meter over its USB cable, from Rust, C, Python,
-the command line or an AI agent: L, C, R or DCR with Q, D, ESR or phase angle,
-and the test frequency. One Rust core decodes the frames; the rest are thin
-layers over it.
+<p>
+  <a href="LICENSE"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/badges/license-dark.svg"><img src="assets/badges/license-light.svg" alt="license: MIT"></picture></a>
+  <a href="Cargo.toml"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/badges/rust-dark.svg"><img src="assets/badges/rust-light.svg" alt="rust: 1.85 or newer"></picture></a>
+  <a href="python/pyproject.toml"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/badges/python-dark.svg"><img src="assets/badges/python-light.svg" alt="python: 3.9 or newer"></picture></a>
+  <a href="#checked-on-a-real-meter"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/badges/tested-dark.svg"><img src="assets/badges/tested-light.svg" alt="tested on a real UT612"></picture></a>
+</p>
 
-| Layer | Path | Output |
+Read a UNI-T UT612 handheld LCR meter from your PC: inductance, capacitance or
+resistance, with Q, D, ESR or phase angle and the test frequency.
+
+```console
+$ ut612 read
+Cs 87.25 µF, ESR 0.65 Ω, 120 Hz
+```
+
+One Rust core decodes what the meter sends. Everything else is a thin layer
+over it, so a fix lands everywhere.
+
+| To use it from | Go to | You get |
 |---|---|---|
-| Rust library | `crates/ut612` | crate `ut612` |
-| CLI | `crates/ut612-cli` | binary `ut612` |
-| C API | `crates/ut612-c` | `libut612_c.so` / `.a`, header in `include/` |
-| Python | `python` | wheel `ut612` (PyO3, abi3, Python ≥ 3.9) |
-| MCP server | `crates/ut612-mcp` | binary `ut612-mcp` (stdio) |
+| a terminal | [Command line](#command-line) | `ut612` |
+| Rust | [Rust](#rust) | crate `ut612` |
+| C or C++ | [C](#c) | `libut612_c` and [ut612.h](crates/ut612-c/include/ut612.h) |
+| Python | [Python](#python) | package `ut612` |
+| an AI agent | [MCP server](#mcp-server) | `ut612-mcp` |
 
-Needs Rust 1.85, or 1.88 for the MCP server.
+## Connect the meter
 
-## Hookup
+1. Plug the USB cable into the meter and the PC.
+2. Press **USB** on the meter. It sends nothing until then, and forgets the
+   setting when it is switched off.
 
-1. Plug the cable into the meter and the PC.
-2. Press the USB button on the meter. It sends nothing until then, and
-   the mode is off again each time the meter is switched on.
+<details>
+<summary>It is not found, or access is denied</summary>
 
-The meter is a USB HID device (`10c4:ea80`, a Silicon Labs CP2110), not a
-serial port, so there is no `/dev/ttyUSB`. On Linux your user needs read and
-write access to its `/dev/hidraw` node. If it has none, this rule in
+The meter is a USB HID device (`10c4:ea80`, a Silicon Labs CP2110), not a serial
+port, so there is no `/dev/ttyUSB`. On Linux your user needs read and write
+access to its `/dev/hidraw` node. If it has none, this rule in
 `/etc/udev/rules.d/70-ut612.rules` should give it after replugging (not tried
 yet: the PC used here already allowed it):
 
@@ -31,18 +47,26 @@ yet: the PC used here already allowed it):
 KERNEL=="hidraw*", ATTRS{idVendor}=="10c4", ATTRS{idProduct}=="ea80", TAG+="uaccess"
 ```
 
-Other instruments use the same USB ID. If several are connected, choose one
-with `--device`; one that does not send UT612 frames gives an error.
+Other instruments use the same USB ID. If several are connected, choose one with
+`--device`; one that does not send UT612 frames gives an error.
 
-## Use
+</details>
+
+## Use it
+
+Needs Rust 1.85, or 1.88 for the MCP server. Clone the repository first, except
+for use as a Rust dependency.
+
+### Command line
 
 ```sh
-cargo build --release
-target/release/ut612 read                # one fresh reading
-target/release/ut612 read --json         # values in ohms, henries and farads
-target/release/ut612 watch               # until Ctrl-C, or -n 10
-target/release/ut612 raw                 # undecoded frames in hex
+cargo install --path crates/ut612-cli
+ut612 read           # one fresh reading; --json for ohms, henries and farads
+ut612 watch          # follow the meter until Ctrl-C
+ut612 raw            # undecoded frames
 ```
+
+### Rust
 
 ```toml
 [dependencies]
@@ -67,9 +91,7 @@ cc -Icrates/ut612-c/include crates/ut612-c/examples/read.c \
 ./read
 ```
 
-`ut612_read()` fills a `ut612_reading` struct. Functions return 0 or a negative
-`UT612_ERR_*` code; `ut612_last_error()` describes the failure. See
-`include/ut612.h`.
+[ut612.h](crates/ut612-c/include/ut612.h) describes every function and error.
 
 ### Python
 
@@ -102,26 +124,28 @@ claude mcp add ut612 -- ut612-mcp
 
 It opens the meter for each call only, so the CLI keeps working beside it.
 
-## Behaviour worth knowing
+## Good to know
 
-- The meter only sends. A program cannot change its mode or test frequency, but
-  every reading says which ones were used.
-- It sends five frames a second and repeats a value until it has a new one.
-- `read()` drops everything that arrived earlier, because old frames
-  queue up while a program holds the meter open without reading.
-  `next_reading()` does not, for following the meter without gaps.
-- The meter sometimes sends one digit more than it shows: 0.1894 where the
-  display cuts it off at 0.189. Readings have every digit sent.
-- After a part is changed, the first readings can still be settling.
-- `value` is `None` when the display shows no number, such as `OL` with open
-  leads. `state` says what it shows.
-- Check `hold`, `relative`, `calibrating` and `sorting` before trusting a value:
-  in those modes it can be something other than the live value of the part.
+- **The meter only sends.** A program cannot change its mode or test frequency,
+  but every reading says which ones were used.
+- **Let it settle.** While the probes make contact, readings jump between L, C
+  and R. It sends five frames a second and repeats a value until it has a new
+  one, so a few equal frames alone do not prove it has settled.
+- **`read()` is always fresh**, because it drops what arrived earlier: old
+  frames queue up while a program holds the meter open without reading.
+  `next_reading()` keeps them, for following the meter without gaps.
+- **No number, no value.** `value` is empty when the display shows something
+  else, such as `OL` with open leads; `state` says what.
+- **Special modes.** With `hold`, `relative`, `calibrating` or `sorting` set, a
+  reading can be something other than the live value of the part.
+- **One digit more.** The meter sometimes sends a digit its display has no room
+  for: 0.1894 where it shows 0.189. Readings keep it.
 
 ## Checked on a real meter
 
 A mode counts as checked when the numbers in a frame agreed with the display at
-that moment. Those frames are in `crates/ut612/tests/recordings/`.
+that moment. Those frames are in
+[tests/recordings](crates/ut612/tests/recordings/readings.txt).
 
 | | Checked | Not checked |
 |---|---|---|
@@ -139,14 +163,13 @@ meter's accuracy. Only tried on Linux.
 ## Tests
 
 ```sh
-cargo test --workspace                # no hardware needed
+cargo test --workspace                # no meter needed
 pytest python/tests                   # after installing the wheel
 UT612=1 pytest python/tests           # with the meter connected, USB mode on
 ```
 
-`tests/recorded.rs` decodes the frames recorded from a real meter and compares
-them with its display. To add one, freeze the display with HOLD (hold ENTER),
-note it down, and run `ut612 raw -n 1`.
+To add a recording, freeze the display with HOLD (hold ENTER), note it down, and
+run `ut612 raw -n 1`.
 
 ## Credits
 

@@ -1,0 +1,15 @@
+<svg width="800" height="120" viewBox="0 0 800 120" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="ut612 — LCR meter over USB">
+  <rect x="1" y="1" width="798" height="118" rx="12" fill="#fafbfc" stroke="#d0d7de"/>
+  <text x="48" y="62" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="42" font-weight="700" fill="#1f2328">ut612</text>
+  <text x="190" y="62" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="16" fill="#57606a">// LCR meter over USB</text>
+  <text x="48" y="92" font-family="system-ui,-apple-system,sans-serif" font-size="14" fill="#57606a">Rust &#183; C &#183; Python &#183; command line &#183; MCP</text>
+  <rect x="576" y="18" width="176" height="84" rx="8" fill="#f6f8fa" stroke="#d0d7de" stroke-width="2"/>
+  <g font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12" fill="#57606a">
+    <text x="590" y="38">Cs</text>
+    <text x="738" y="38" text-anchor="end">120 Hz</text>
+    <text x="590" y="91">ESR</text>
+    <text x="738" y="91" text-anchor="end">0.65 &#937;</text>
+  </g>
+  <text x="738" y="69" text-anchor="end" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="26" font-weight="700" fill="#1f2328">87.25 &#181;F</text>
+  <circle cx="612" cy="34" r="3.5" fill="#d97757"/>
+</svg>
