@@ -1,0 +1,16 @@
+[package]
+name = "ut612-mcp"
+description = "MCP server exposing a UNI-T UT612 LCR meter to AI agents"
+version.workspace = true
+edition.workspace = true
+# rmcp needs it; the other crates do with 1.85.
+rust-version = "1.88"
+license.workspace = true
+
+[dependencies]
+ut612 = { path = "../ut612" }
+rmcp = { version = "3.16", features = ["server", "transport-io", "macros"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "io-std"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+clap = { version = "4", features = ["derive", "env"] }

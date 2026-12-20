@@ -1,13 +1,17 @@
 # ut612
 
-Readings from a UNI-T UT612 LCR meter over its USB cable, from Rust or the
-command line: L, C, R or DCR with Q, D, ESR or phase angle, and the test
-frequency.
+Readings from a UNI-T UT612 LCR meter over its USB cable, from Rust, C, Python,
+the command line or an AI agent: L, C, R or DCR with Q, D, ESR or phase angle,
+and the test frequency. One Rust core decodes the frames; the rest are thin
+layers over it.
 
 | Layer | Path | Output |
 |---|---|---|
 | Rust library | `crates/ut612` | crate `ut612` |
 | CLI | `crates/ut612-cli` | binary `ut612` |
+| C API | `crates/ut612-c` | `libut612_c.so` / `.a`, header in `include/` |
+| Python | `python` | wheel `ut612` (PyO3, abi3, Python ≥ 3.9) |
+| MCP server | `crates/ut612-mcp` | binary `ut612-mcp` (stdio) |
 
 ## Hookup
 
@@ -47,6 +51,50 @@ if let Some(value) = reading.primary.value {
 }
 ```
 
+### C
+
+```sh
+cargo build --release -p ut612-c
+cc -Icrates/ut612-c/include crates/ut612-c/examples/read.c \
+   target/release/libut612_c.a -lpthread -ldl -lm -o read
+./read
+```
+
+`ut612_read()` fills a `ut612_reading` struct. Functions return 0 or a negative
+`UT612_ERR_*` code; `ut612_last_error()` describes the failure. See
+`include/ut612.h`.
+
+### Python
+
+```sh
+uvx maturin build --release -m python/Cargo.toml -o target/wheels
+pip install target/wheels/ut612-*.whl
+```
+
+```python
+import ut612
+with ut612.Meter() as meter:
+    reading = meter.read()
+    print(reading)                       # Cs 4.700 nF, D 0.012, 1 kHz
+    print(reading.primary.value, reading.primary.unit)   # 4.7e-09 farad
+```
+
+Errors: `TimeoutError` (the meter sends nothing), `ut612.Ut612Error` (everything
+else).
+
+### MCP server
+
+`ut612-mcp` lets an AI agent read the meter over the Model Context Protocol
+(stdio). It has one tool, `read`, which takes 1 to 50 readings in a row. The
+agent has to ask you to set the mode and connect the part.
+
+```sh
+cargo install --path crates/ut612-mcp
+claude mcp add ut612 -- ut612-mcp
+```
+
+It opens the meter for each call only, so the CLI keeps working beside it.
+
 ## Behaviour worth knowing
 
 - The meter only sends. A program cannot change its mode or test frequency, but
@@ -84,7 +132,9 @@ meter's accuracy. Only tried on Linux.
 ## Tests
 
 ```sh
-cargo test --workspace        # no hardware needed
+cargo test --workspace                # no hardware needed
+pytest python/tests                   # after installing the wheel
+UT612=1 pytest python/tests           # with the meter connected, USB mode on
 ```
 
 `tests/recorded.rs` decodes the frames recorded from a real meter and compares

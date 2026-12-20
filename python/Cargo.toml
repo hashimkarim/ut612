@@ -1,0 +1,17 @@
+[package]
+name = "ut612-py"
+description = "Python bindings for the ut612 library"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+name = "ut612_py"
+crate-type = ["cdylib"]
+
+[dependencies]
+ut612 = { path = "../crates/ut612" }
+pyo3 = { version = "0.30", features = ["extension-module", "abi3-py39"] }
+serde = "1"
+serde_json = "1"

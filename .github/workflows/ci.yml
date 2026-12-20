@@ -22,3 +22,32 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
+
+  c:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo build --release --locked -p ut612-c
+      - name: Build the examples against the header and the library
+        run: |
+          for example in crates/ut612-c/examples/*.c; do
+            cc -Wall -Wextra -Werror -Icrates/ut612-c/include "$example" \
+              target/release/libut612_c.a -lpthread -ldl -lm \
+              -o "target/$(basename "$example" .c)"
+          done
+      - run: target/decode
+
+  python:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the wheel, install it, and run its tests
+        run: |
+          python3 -m venv target/venv
+          . target/venv/bin/activate
+          pip install 'maturin>=1.7,<2' pytest
+          maturin build --release --locked -m python/Cargo.toml -o target/wheels
+          pip install target/wheels/ut612-*.whl
+          pytest python/tests
