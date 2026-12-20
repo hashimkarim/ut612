@@ -47,6 +47,14 @@ fn a_negative_phase_angle() {
 }
 
 #[test]
+fn unit_code_4_also_means_no_unit() {
+    // Sent by a UT612 measuring a 100 µF electrolytic.
+    let r = decode("00 0d 61 58 00 02 21 1d 5a 00 01 07 66 24 80 0d 0a");
+    assert_eq!(r.secondary.unit, None);
+    assert_eq!(r.to_string(), "Cs 84.77 µF, D 0.1894, 1 kHz, hold");
+}
+
+#[test]
 fn overload_has_no_value() {
     let r = decode(DCR_OPEN);
     assert_eq!(r.primary.state, State::Overload);

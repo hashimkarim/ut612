@@ -173,7 +173,7 @@ impl Shown {
         };
         // The unit, its power of ten, and how the meter writes both.
         let (unit, power, suffix) = match scope >> 3 {
-            0 => (None, 0, ""),
+            0 | 4 => (None, 0, ""),
             1 => (Some(Unit::Ohm), 0, " Ω"),
             2 => (Some(Unit::Ohm), 3, " kΩ"),
             3 => (Some(Unit::Ohm), 6, " MΩ"),
