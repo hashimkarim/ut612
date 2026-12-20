@@ -12,12 +12,14 @@ frequency.
 ## Hookup
 
 1. Plug the cable into the meter and the PC.
-2. Press the USB button on the meter. It sends nothing until then.
+2. Press the USB button on the meter. It sends nothing until then, and
+   the mode is off again each time the meter is switched on.
 
 The meter is a USB HID device (`10c4:ea80`, a Silicon Labs CP2110), not a
 serial port, so there is no `/dev/ttyUSB`. On Linux your user needs read and
-write access to its `/dev/hidraw` node. If it has none, add this as
-`/etc/udev/rules.d/70-ut612.rules` and replug:
+write access to its `/dev/hidraw` node. If it has none, this rule in
+`/etc/udev/rules.d/70-ut612.rules` should give it after replugging (not tried
+yet: the PC used here already allowed it):
 
 ```
 KERNEL=="hidraw*", ATTRS{idVendor}=="10c4", ATTRS{idProduct}=="ea80", TAG+="uaccess"
@@ -63,7 +65,7 @@ if let Some(value) = reading.primary.value {
 
 ## Checked on a real meter
 
-A mode counts as checked when a frame agreed with what the display showed at
+A mode counts as checked when the numbers in a frame agreed with the display at
 that moment. Those frames are in `crates/ut612/tests/recordings/`.
 
 | | Checked | Not checked |
@@ -71,7 +73,7 @@ that moment. Those frames are in `crates/ut612/tests/recordings/`.
 | Large value | Ls, Cs, Cp, Rs, DCR | Lp and Rp with a number |
 | Small value | D, Q, ESR, θ | Rp with a number |
 | Test frequency | 100 Hz, 120 Hz, 1 kHz, 10 kHz, 100 kHz | |
-| Units | µF, µH, kΩ, Ω, pF | nF, mF, mH, H, kH, MΩ |
+| Units | µF, pF, kΩ, Ω | µH (only its number was compared), nF, mF, mH, H, kH, MΩ |
 | Modes | auto LCR, manual C and R, HOLD, `OL` with open leads | manual L, relative, sorting, calibration |
 
 The unchecked ones follow the protocol description. Checked with a 5.5 kΩ

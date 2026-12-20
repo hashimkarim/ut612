@@ -1,9 +1,14 @@
-# Frames from a real UT612, each under what its display showed at that moment.
-# Units are left out. The display can show a digit less than the frame has.
+# Frames from a real UT612, each under the display at that moment. The numbers
+# and OL were read off the display, and so were Lp, Q, Rs, ESR and 100 kHz. The
+# other names are the decoder's, for the mode the meter had been set to. Units
+# are left out. The display can show a digit less than the frame has.
 
 # Nothing connected, auto mode.
 Lp OL, Q ----, 1 kHz
 00 0d e0 58 00 01 4e 20 39 43 02 32 c5 00 a2 0d 0a
+# The same with the tweezers on: their own capacitance. "Rp OL" was not read off.
+Cp 1.1, Rp OL, 1 kHz, hold
+00 0d e1 58 00 02 00 0b 49 00 03 4e 20 1a c3 0d 0a
 
 # A 5.5 kΩ resistor.
 DCR 5.488, hold
