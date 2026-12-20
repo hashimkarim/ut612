@@ -12,7 +12,6 @@ const VID: u16 = 0x10c4;
 const PID: u16 = 0xea80;
 
 const UART_ENABLE: [u8; 2] = [0x41, 1];
-const PURGE_RECEIVED: [u8; 2] = [0x43, 2];
 /// 9600 baud (big-endian), no parity, no flow control, 8 data bits, 1 stop bit.
 const UART_9600_8N1: [u8; 9] = [0x50, 0x00, 0x00, 0x25, 0x80, 0, 0, 3, 0];
 
@@ -59,9 +58,7 @@ impl Cp2110 {
         let device = api.open_path(&path)?;
         device.send_feature_report(&UART_9600_8N1)?;
         device.send_feature_report(&UART_ENABLE)?;
-        let mut link = Self { device };
-        link.discard()?;
-        Ok(link)
+        Ok(Self { device })
     }
 }
 
@@ -81,8 +78,8 @@ impl Link for Cp2110 {
     }
 
     fn discard(&mut self) -> Result<()> {
-        // The chip's buffer, then the reports the system has queued.
-        self.device.send_feature_report(&PURGE_RECEIVED)?;
+        // The system queues about 64 reports, the oldest ones, for an open
+        // device that is not being read.
         while self.receive(&mut Vec::new(), Duration::ZERO)? > 0 {}
         Ok(())
     }

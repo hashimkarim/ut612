@@ -50,9 +50,9 @@ if let Some(value) = reading.primary.value {
 - The meter only sends. A program cannot change its mode or test frequency, but
   every reading says which ones were used.
 - It sends five frames a second and repeats a value until it has a new one.
-- `read()` drops everything that arrived earlier, because the cable keeps old
-  frames while no program reads them. `next_reading()` does not, for following
-  the meter without gaps.
+- `read()` drops everything that arrived earlier, because old frames
+  queue up while a program holds the meter open without reading.
+  `next_reading()` does not, for following the meter without gaps.
 - The meter sometimes sends one digit more than it shows: 0.1894 where the
   display cuts it off at 0.189. Readings have every digit sent.
 - After a part is changed, the first readings can still be settling.
