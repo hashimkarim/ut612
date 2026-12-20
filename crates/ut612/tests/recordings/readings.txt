@@ -20,3 +20,11 @@ Cs 164.5, D 2.68, 10 kHz, hold
 00 0d 61 78 00 02 40 46 5a 80 01 0a 81 23 80 0d 0a
 Ls 0.794, Q 1.554, 100 kHz, hold
 00 0d 61 98 00 01 03 1a 2b 00 02 3c bb 24 80 0d 0a
+
+# The same capacitor and resistor, each mode chosen by hand.
+Cs 87.25, ESR 0.6, 120 Hz, hold
+00 0d 01 38 00 02 22 15 5a 00 03 00 41 0a 80 0d 0a
+Cp 87.33, θ -87.5, 120 Hz, hold
+00 0d 81 38 00 02 22 1d 5a 00 04 fc 95 71 00 0d 0a
+Rs 5.490, 120 Hz, hold
+00 0d 01 38 00 03 15 72 13 00 00 4e 20 00 05 0d 0a

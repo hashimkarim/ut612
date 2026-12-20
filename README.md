@@ -63,15 +63,31 @@ if let Some(value) = reading.primary.value {
 
 ## Checked on a real meter
 
-A mode counts as checked when the frame and the display agreed.
+A mode counts as checked when a frame agreed with what the display showed at
+that moment. Those frames are in `crates/ut612/tests/recordings/`.
 
-Nothing yet. Frames with open leads in auto mode arrive and decode.
+| | Checked | Not checked |
+|---|---|---|
+| Large value | Ls, Cs, Cp, Rs, DCR | Lp and Rp with a number |
+| Small value | D, Q, ESR, θ | Rp with a number |
+| Test frequency | 100 Hz, 120 Hz, 1 kHz, 10 kHz, 100 kHz | |
+| Units | µF, µH, kΩ, Ω, pF | nF, mF, mH, H, kH, MΩ |
+| Modes | auto LCR, manual C and R, HOLD, `OL` with open leads | manual L, relative, sorting, calibration |
+
+The unchecked ones follow the protocol description. Checked with a 5.5 kΩ
+resistor and a 100 µF electrolytic capacitor; no real inductor was measured. The
+comparison is with the meter's own display, so it says nothing about the
+meter's accuracy. Only tried on Linux.
 
 ## Tests
 
 ```sh
 cargo test --workspace        # no hardware needed
 ```
+
+`tests/recorded.rs` decodes the frames recorded from a real meter and compares
+them with its display. To add one, freeze the display with HOLD (hold ENTER),
+note it down, and run `ut612 raw -n 1`.
 
 ## Credits
 
