@@ -1,0 +1,16 @@
+[package]
+name = "ut612"
+description = "Readings from a UNI-T UT612 LCR meter over USB"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+# The pure Rust backend on Linux: no C compiler or libudev needed.
+hidapi = { version = "2.6", default-features = false, features = ["linux-native-basic-udev"] }
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"
+
+[dev-dependencies]
+serde_json = "1"

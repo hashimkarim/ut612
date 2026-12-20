@@ -1,0 +1,16 @@
+[package]
+name = "ut612-cli"
+description = "Command-line tool for the UNI-T UT612 LCR meter"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "ut612"
+path = "src/main.rs"
+
+[dependencies]
+ut612 = { path = "../ut612" }
+clap = { version = "4", features = ["derive", "env"] }
+serde_json = "1"
