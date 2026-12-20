@@ -13,6 +13,8 @@ layers over it.
 | Python | `python` | wheel `ut612` (PyO3, abi3, Python ≥ 3.9) |
 | MCP server | `crates/ut612-mcp` | binary `ut612-mcp` (stdio) |
 
+Needs Rust 1.85, or 1.88 for the MCP server.
+
 ## Hookup
 
 1. Plug the cable into the meter and the PC.
@@ -40,6 +42,11 @@ target/release/ut612 read                # one fresh reading
 target/release/ut612 read --json         # values in ohms, henries and farads
 target/release/ut612 watch               # until Ctrl-C, or -n 10
 target/release/ut612 raw                 # undecoded frames in hex
+```
+
+```toml
+[dependencies]
+ut612 = { git = "https://github.com/hashimkarim/ut612" }
 ```
 
 ```rust
