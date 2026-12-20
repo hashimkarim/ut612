@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
-members = ["crates/ut612", "crates/ut612-cli", "crates/ut612-c", "crates/ut612-mcp", "python"]
+members = ["crates/ut612", "crates/ut612-cli", "crates/ut612-c", "crates/ut612-mcp", "crates/ut612-tui", "python"]
+exclude = ["crates/ut612-gui"]
 
 [workspace.package]
 version = "0.1.0"

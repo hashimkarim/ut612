@@ -51,3 +51,16 @@ jobs:
           maturin build --release --locked -m python/Cargo.toml -o target/wheels
           pip install target/wheels/ut612-*.whl
           pytest python/tests
+
+  # Its own workspace: gpui takes minutes to build.
+  gui:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: crates/ut612-gui
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libfontconfig-dev libwayland-dev
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets --locked -- -D warnings

@@ -1,0 +1,41 @@
+[package]
+name = "ut612-gui"
+description = "Live readings from the UNI-T UT612 LCR meter, in a window"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+# No rust-version: gpui follows the latest stable Rust.
+
+[[bin]]
+name = "ut612-gui"
+path = "src/main.rs"
+
+[dependencies]
+ut612 = { path = "../ut612" }
+clap = { version = "4", features = ["derive", "env"] }
+futures = { version = "0.3", default-features = false, features = ["std"] }
+# Wayland only, as in benchmate-view: the x11 feature is left out.
+gpui-kit = { version = "1", default-features = false, features = ["gpui-pre", "component", "assets"] }
+env_logger = { version = "0.11", default-features = false }
+
+[dev-dependencies]
+gpui-kit = { version = "1", default-features = false, features = ["gpui-pre", "component", "assets", "test-support"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+# Saves a screenshot rather than testing anything: run it by name.
+[[test]]
+name = "screenshot"
+harness = false
+test = false
+
+[features]
+# Drive the window from stdin for screenshots, in debug builds (see gpui-kit's
+# driver module).
+driver = ["gpui-kit/driver"]
+
+# Its own workspace: gpui takes minutes to build and follows the latest Rust,
+# so the rest of the repository builds and tests without it.
+[workspace]
+
+[profile.dev]
+debug = false

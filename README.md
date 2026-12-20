@@ -27,6 +27,7 @@ over it, so a fix lands everywhere.
 | C or C++ | [C](#c) | `libut612_c` and [ut612.h](crates/ut612-c/include/ut612.h) |
 | Python | [Python](#python) | package `ut612` |
 | an AI agent | [MCP server](#mcp-server) | `ut612-mcp` |
+| a live view | [Live view](#live-view) | `ut612-tui`, `ut612-gui` |
 
 ## Connect the meter
 
@@ -54,8 +55,8 @@ Other instruments use the same USB ID. If several are connected, choose one with
 
 ## Use it
 
-Needs Rust 1.85, or 1.88 for the MCP server. Clone the repository first, except
-for use as a Rust dependency.
+Needs Rust 1.85; 1.88 for the MCP server and the TUI; the latest stable for the
+GUI. Clone the repository first, except for use as a Rust dependency.
 
 ### Command line
 
@@ -64,6 +65,19 @@ cargo install --path crates/ut612-cli
 ut612 read           # one fresh reading; --json for ohms, henries and farads
 ut612 watch          # follow the meter until Ctrl-C
 ut612 raw            # undecoded frames
+```
+
+### Live view
+
+The value as large as fits, the second value, the mode, and a graph of the last
+minute, in the terminal or in a window. Both keep trying when the meter is
+unplugged or its USB mode is off, and grey out the last value meanwhile.
+
+<p align="center"><img src="assets/gui.png" width="560" alt="ut612-gui showing Cs 87.28 µF, ESR 0.65 Ω, 120 Hz, AUTO, with a graph of the value settling"></p>
+
+```sh
+cargo install --path crates/ut612-tui   # q quits
+cargo install --path crates/ut612-gui   # gpui: takes some minutes; Wayland only
 ```
 
 ### Rust
@@ -166,7 +180,11 @@ meter's accuracy. Only tried on Linux.
 cargo test --workspace                # no meter needed
 pytest python/tests                   # after installing the wheel
 UT612=1 pytest python/tests           # with the meter connected, USB mode on
+cd crates/ut612-gui && cargo test --test screenshot -- gui.png   # draws the window
 ```
+
+The GUI is its own workspace, so the first line leaves it out. The picture above
+is its screenshot program's, from sample readings.
 
 To add a recording, freeze the display with HOLD (hold ENTER), note it down, and
 run `ut612 raw -n 1`.

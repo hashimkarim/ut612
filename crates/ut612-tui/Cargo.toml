@@ -1,0 +1,18 @@
+[package]
+name = "ut612-tui"
+description = "Live readings from the UNI-T UT612 LCR meter, in the terminal"
+version.workspace = true
+edition.workspace = true
+# ratatui needs 1.88.
+rust-version = "1.88"
+license.workspace = true
+
+[[bin]]
+name = "ut612-tui"
+path = "src/main.rs"
+
+[dependencies]
+ut612 = { path = "../ut612" }
+clap = { version = "4", features = ["derive", "env"] }
+ratatui = "0.30"
+tui-big-text = "0.8"
