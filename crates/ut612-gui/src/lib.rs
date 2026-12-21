@@ -42,7 +42,7 @@ pub fn install(cx: &mut App) {
 
 pub fn window_options(cx: &App) -> WindowOptions {
     WindowOptions {
-        window_bounds: Some(WindowBounds::centered(None, size(px(560.), px(420.)), cx)),
+        window_bounds: Some(WindowBounds::centered(None, size(px(600.), px(450.)), cx)),
         window_min_size: Some(size(px(360.), px(300.))),
         titlebar: Some(TitleBar::title_bar_options()),
         app_id: Some("ut612-gui".into()),
@@ -174,7 +174,7 @@ impl Live {
                         if higher { Some(p) } else { hi },
                     )
                 });
-        let label = |text: SharedString| div().text_size(px(12.)).text_color(c(DIM)).child(text);
+        let label = |text: SharedString| div().text_size(px(13.)).text_color(c(DIM)).child(text);
         let value = |p: Option<&(f64, SharedString)>| p.map(|p| p.1.clone()).unwrap_or_default();
         let last = self.trend.len().saturating_sub(1).max(1) as f32;
         let (lo, hi) = (low.map_or(0.0, |p| p.0), high.map_or(0.0, |p| p.0));
@@ -257,7 +257,7 @@ impl Render for Live {
                         _ => PROBLEM,
                     },
                 )))
-                .child(div().text_size(px(14.)).child("UT612")),
+                .child(div().text_size(px(15.)).child("UT612")),
         );
         let mut body = div().flex().flex_col().flex_1().min_h_0().p_5().gap_3();
         match &self.reading {
@@ -269,15 +269,15 @@ impl Render for Live {
                     .child(heading(reading))
                     .child(
                         div()
-                            .text_size(px(64.))
-                            .line_height(px(72.))
+                            .text_size(px(80.))
+                            .line_height(px(88.))
                             .text_color(c(ink))
                             .child(SharedString::from(reading.primary.text.clone())),
                     )
                     .when(reading.secondary.state != State::Blank, |d| {
                         d.child(
                             div()
-                                .text_size(px(22.))
+                                .text_size(px(26.))
                                 .text_color(c(if live { STONE } else { DIM }))
                                 .child(SharedString::from(reading.secondary.to_string())),
                         )
@@ -286,7 +286,7 @@ impl Render for Live {
                     .when_some(self.problem.as_ref(), |d, problem| {
                         d.child(
                             div()
-                                .text_size(px(13.))
+                                .text_size(px(14.))
                                 .text_color(c(PROBLEM))
                                 .child(problem.to_string()),
                         )
@@ -327,11 +327,11 @@ fn waiting(problem: Option<&ut612::Error>) -> Div {
                     .justify_center()
                     .rounded_full()
                     .bg(c(RAISED))
-                    .text_size(px(13.))
+                    .text_size(px(14.))
                     .text_color(c(mark_ink))
                     .child(mark),
             )
-            .child(div().text_size(px(15.)).text_color(c(ink)).child(*text))
+            .child(div().text_size(px(17.)).text_color(c(ink)).child(*text))
     });
     // The other problems are not about the steps: say what they are.
     let detail = match (problem, next) {
@@ -346,12 +346,12 @@ fn waiting(problem: Option<&ut612::Error>) -> Div {
         .justify_center()
         .gap_6()
         .child(plug(next == Some(1)))
-        .child(div().text_size(px(26.)).child(title))
+        .child(div().text_size(px(30.)).child(title))
         .child(div().flex().flex_col().gap_3().children(steps))
         .when_some(detail, |d, detail| {
             d.child(
                 div()
-                    .text_size(px(13.))
+                    .text_size(px(14.))
                     .text_color(c(PROBLEM))
                     .child(detail),
             )
@@ -405,7 +405,7 @@ fn plug(found: bool) -> Div {
             .rounded(px(8.))
             .border_2()
             .border_color(c(LIME))
-            .text_size(px(18.))
+            .text_size(px(20.))
             .text_color(c(LIME))
             .child("USB")
             .with_animation(
@@ -461,7 +461,7 @@ fn heading(reading: &Reading) -> Div {
         .items_center()
         .child(
             div()
-                .text_size(px(22.))
+                .text_size(px(26.))
                 .text_color(c(STONE))
                 .child(quantity),
         )
@@ -473,7 +473,7 @@ fn tag(text: String, color: u32) -> Div {
         .px_2()
         .rounded(px(6.))
         .bg(c(RAISED))
-        .text_size(px(13.))
+        .text_size(px(14.))
         .text_color(c(color))
         .child(text)
 }

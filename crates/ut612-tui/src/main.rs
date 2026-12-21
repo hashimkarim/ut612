@@ -195,7 +195,7 @@ fn draw(f: &mut Frame, screen: &Screen, t: f32) {
     // A value on screen while something is wrong is an old one.
     let (ink, soft) = if live { (INK, STONE) } else { (DIM, DIM) };
     let [value_row, _, secondary, _, graph] = Layout::vertical([
-        Constraint::Length(6),
+        Constraint::Length(5),
         Constraint::Length(1),
         Constraint::Length(3),
         Constraint::Length(1),
@@ -221,9 +221,9 @@ fn draw(f: &mut Frame, screen: &Screen, t: f32) {
         Constraint::Min(0),
     ])
     .areas(value_row);
-    big(f, name, &quantity, "", soft, &[1]);
+    big(f, name, &quantity, "", soft, &[Size::Small]);
     let (number, unit) = split_unit(&reading.primary.text);
-    big(f, value, number, unit, ink, &[2, 1]);
+    big(f, value, number, unit, ink, &[Size::Tall, Size::Small]);
     let second = &reading.secondary;
     if second.state != State::Blank {
         let (number, unit) = split_unit(&second.text);
@@ -231,7 +231,7 @@ fn draw(f: &mut Frame, screen: &Screen, t: f32) {
             Some(quantity) => format!("{quantity} {number}"),
             None => number.to_string(),
         };
-        big(f, secondary, &text, unit, soft, &[1]);
+        big(f, secondary, &text, unit, soft, &[Size::Small]);
     }
     trend(f, graph, &screen.trend);
 }
@@ -445,30 +445,39 @@ fn split_unit(text: &str) -> (&str, &str) {
     }
 }
 
-/// `text` in segment letters at the first of `scales` that fits, and `unit`
+/// How large to draw text.
+#[derive(Clone, Copy)]
+enum Size {
+    /// Thin seven-segment digits five rows high, for the value.
+    Tall,
+    /// [`glyph`]s, three rows high.
+    Small,
+}
+
+/// `text` in segment letters at the first of `sizes` that fits, and `unit`
 /// after it at the small size, on its baseline as on the display. All as plain
 /// text where nothing fits or a character has no glyph.
-fn big(f: &mut Frame, area: Rect, text: &str, unit: &str, ink: Color, scales: &[usize]) {
+fn big(f: &mut Frame, area: Rect, text: &str, unit: &str, ink: Color, sizes: &[Size]) {
     let glyphs = |t: &str| t.chars().map(glyph).collect::<Option<Vec<_>>>();
     let small_unit = match glyphs(unit) {
-        Some(g) if !g.is_empty() => Some(digits(&g, 1)),
+        Some(g) if !g.is_empty() => Some(digits(&g)),
         _ => None,
     };
     // At each size: the unit in segments, then as plain text on the last row.
-    let choices = glyphs(text).into_iter().flat_map(|text| {
-        let small_unit = small_unit.clone();
-        scales.iter().flat_map(move |&scale| {
-            let rows = digits(&text, scale);
-            let plain = if unit.is_empty() {
-                vec![]
-            } else {
-                vec![unit.to_string()]
-            };
-            [small_unit.clone(), Some(plain)]
-                .into_iter()
-                .flatten()
-                .map(move |u| (rows.clone(), u))
-        })
+    let drawn = sizes.iter().filter_map(|size| match size {
+        Size::Tall => segments(text),
+        Size::Small => glyphs(text).map(|g| digits(&g)),
+    });
+    let plain = if unit.is_empty() {
+        vec![]
+    } else {
+        vec![unit.to_string()]
+    };
+    let choices = drawn.flat_map(|rows| {
+        [small_unit.clone(), Some(plain.clone())]
+            .into_iter()
+            .flatten()
+            .map(move |u| (rows.clone(), u))
     });
     let fits = |(rows, unit): &(Vec<String>, Vec<String>)| {
         let unit_width = unit.first().map_or(0, |r| r.chars().count() + 1);
@@ -494,28 +503,76 @@ fn big(f: &mut Frame, area: Rect, text: &str, unit: &str, ink: Color, scales: &[
     }
 }
 
-/// The glyphs side by side, each pixel `scale` times as wide and high: rows of
-/// half blocks, two pixels to a character.
-fn digits(glyphs: &[[&str; 3]], scale: usize) -> Vec<String> {
-    // Pixels, top to bottom: each character holds an upper and a lower one. A
-    // blank column after each glyph spaces them, and the last from the unit.
-    let mut pixels: Vec<Vec<bool>> = vec![vec![]; 6];
-    for g in glyphs {
-        for (row, part) in g.iter().enumerate() {
-            for ch in part.chars().chain([' ']) {
-                let (upper, lower) = match ch {
-                    '█' => (true, true),
-                    '▀' => (true, false),
-                    '▄' => (false, true),
-                    _ => (false, false),
-                };
-                pixels[2 * row].extend(std::iter::repeat_n(upper, scale));
-                pixels[2 * row + 1].extend(std::iter::repeat_n(lower, scale));
+/// The glyphs side by side, a blank column after each: three rows of half
+/// blocks.
+fn digits(glyphs: &[[&str; 3]]) -> Vec<String> {
+    (0..3)
+        .map(|row| glyphs.iter().map(|g| format!("{} ", g[row])).collect())
+        .collect()
+}
+
+/// `text` in thin seven-segment digits, ten pixels high: five rows of half
+/// blocks. `None` if a character has no segments.
+fn segments(text: &str) -> Option<Vec<String>> {
+    const W: usize = 6;
+    const H: usize = 10;
+    const MID: usize = 4;
+    let mut pixels = vec![Vec::new(); H];
+    for c in text.chars() {
+        let mut glyph = match c {
+            '.' => vec![vec![false; 2]; H],
+            _ => vec![vec![false; W]; H],
+        };
+        // Segments a to g: top, upper right, lower right, bottom, lower left,
+        // upper left, middle.
+        let lit: &[u8] = match c {
+            '0' | 'O' => b"abcdef",
+            '1' => b"bc",
+            '2' => b"abged",
+            '3' => b"abgcd",
+            '4' => b"fgbc",
+            '5' => b"afgcd",
+            '6' => b"afgecd",
+            '7' => b"abc",
+            '8' => b"abcdefg",
+            '9' => b"abcdfg",
+            '-' => b"g",
+            'L' => b"fed",
+            '.' => {
+                glyph[H - 1][0] = true;
+                b""
+            }
+            _ => return None,
+        };
+        for segment in lit {
+            match segment {
+                b'a' => glyph[0].fill(true),
+                b'd' => glyph[H - 1].fill(true),
+                b'g' => glyph[MID].fill(true),
+                _ => {
+                    let x = if b"bc".contains(segment) { W - 1 } else { 0 };
+                    let ys = if b"bf".contains(segment) {
+                        0..=MID
+                    } else {
+                        MID..=H - 1
+                    };
+                    for y in ys {
+                        glyph[y][x] = true;
+                    }
+                }
             }
         }
+        for (row, part) in pixels.iter_mut().zip(glyph) {
+            row.extend(part);
+            row.extend([false; 2]);
+        }
     }
-    let scaled: Vec<&Vec<bool>> = pixels.iter().flat_map(|row| [row].repeat(scale)).collect();
-    scaled
+    Some(blocks(&pixels))
+}
+
+/// Rows of pixels as half blocks, two pixel rows to a character row.
+fn blocks(pixels: &[Vec<bool>]) -> Vec<String> {
+    pixels
         .chunks(2)
         .map(|pair| {
             (0..pair[0].len())

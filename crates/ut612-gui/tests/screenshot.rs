@@ -91,7 +91,7 @@ mod shot {
                 let options = WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(Bounds {
                         origin: Point::default(),
-                        size: size(px(560.), px(420.)),
+                        size: size(px(600.), px(450.)),
                     })),
                     show: false,
                     ..ut612_gui::window_options(cx)
