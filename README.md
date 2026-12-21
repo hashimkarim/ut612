@@ -71,7 +71,8 @@ ut612 raw            # undecoded frames
 
 The value as large as fits, the second value, the mode, and a graph of the last
 minute, in the terminal or in a window. Both keep trying when the meter is
-unplugged or its USB mode is off, and grey out the last value meanwhile.
+unplugged or its USB mode is off: before the first reading they show which
+step is missing, and after it they grey out the last value.
 
 <p align="center"><img src="assets/gui.png" width="560" alt="ut612-gui showing Cs 87.28 µF, ESR 0.65 Ω, 120 Hz, AUTO, with a graph of the value settling"></p>
 
@@ -180,7 +181,7 @@ meter's accuracy. Only tried on Linux.
 cargo test --workspace                # no meter needed
 pytest python/tests                   # after installing the wheel
 UT612=1 pytest python/tests           # with the meter connected, USB mode on
-cd crates/ut612-gui && cargo test --test screenshot -- gui.png   # draws the window
+cd crates/ut612-gui && cargo test --test screenshot -- shots   # each view, as PNGs
 ```
 
 The GUI is its own workspace, so the first line leaves it out. The picture above

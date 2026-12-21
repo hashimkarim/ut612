@@ -3,15 +3,15 @@
 use std::collections::VecDeque;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use clap::Parser;
 use ratatui::crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
-use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::layout::{Constraint, Flex, Layout, Rect};
 use ratatui::style::{Color, Style, Stylize};
 use ratatui::symbols::Marker;
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Axis, Block, Borders, Chart, Dataset, GraphType};
+use ratatui::widgets::{Axis, Block, Borders, Chart, Dataset, GraphType, Paragraph, Wrap};
 use ratatui::{DefaultTerminal, Frame};
 use ut612::{Meter, Reading, State};
 
@@ -48,7 +48,24 @@ fn main() -> std::io::Result<()> {
 /// What the reading thread found.
 enum News {
     Reading(Reading),
-    Problem(String),
+    Problem(ut612::Error),
+}
+
+/// What to do to get readings.
+const STEPS: [&str; 2] = [
+    "Plug the USB cable into the meter and the PC",
+    "Press USB on the meter: it forgets this when switched off",
+];
+
+/// While there is no reading: a heading, and which of [`STEPS`] to do next
+/// if the problem says.
+fn advice(problem: Option<&ut612::Error>) -> (&'static str, Option<usize>) {
+    match problem {
+        None => ("Looking for the meter", None),
+        Some(ut612::Error::NotFound) => ("Meter not connected", Some(0)),
+        Some(ut612::Error::Silent) => ("Meter found, but not sending", Some(1)),
+        Some(_) => ("Cannot read the meter", None),
+    }
 }
 
 /// Read the meter until the screen goes away, opening it again whenever it
@@ -62,7 +79,7 @@ fn follow(device: Option<String>, tx: Sender<News>) {
         let mut meter = match opened {
             Ok(meter) => meter,
             Err(e) => {
-                if tx.send(News::Problem(e.to_string())).is_err() {
+                if tx.send(News::Problem(e)).is_err() {
                     return;
                 }
                 thread::sleep(Duration::from_secs(1));
@@ -75,10 +92,10 @@ fn follow(device: Option<String>, tx: Sender<News>) {
                 // Still connected: a meter in USB mode again, or the next
                 // frame, can come.
                 Err(e @ (ut612::Error::Silent | ut612::Error::UnknownCode { .. })) => {
-                    News::Problem(e.to_string())
+                    News::Problem(e)
                 }
                 Err(e) => {
-                    let _ = tx.send(News::Problem(e.to_string()));
+                    let _ = tx.send(News::Problem(e));
                     thread::sleep(Duration::from_secs(1));
                     break;
                 }
@@ -94,7 +111,7 @@ fn follow(device: Option<String>, tx: Sender<News>) {
 struct Screen {
     reading: Option<Reading>,
     /// Since the last reading, if anything went wrong.
-    problem: Option<String>,
+    problem: Option<ut612::Error>,
     /// Recent primary values of one kind, oldest first, with their text.
     trend: VecDeque<(f64, String)>,
 }
@@ -102,7 +119,7 @@ struct Screen {
 impl Screen {
     fn take(&mut self, news: News) {
         match news {
-            News::Problem(text) => self.problem = Some(text),
+            News::Problem(e) => self.problem = Some(e),
             News::Reading(reading) => {
                 // A new quantity, unit or frequency starts a new graph.
                 let kind = |r: &Reading| (r.primary.quantity, r.primary.unit, r.frequency);
@@ -124,11 +141,12 @@ impl Screen {
 
 fn run(terminal: &mut DefaultTerminal, rx: Receiver<News>) -> std::io::Result<()> {
     let mut screen = Screen::default();
+    let start = Instant::now();
     loop {
         for news in rx.try_iter() {
             screen.take(news);
         }
-        terminal.draw(|f| draw(f, &screen))?;
+        terminal.draw(|f| draw(f, &screen, start.elapsed().as_secs_f32()))?;
         if event::poll(Duration::from_millis(100))?
             && let Event::Key(key) = event::read()?
         {
@@ -143,7 +161,8 @@ fn run(terminal: &mut DefaultTerminal, rx: Receiver<News>) -> std::io::Result<()
     }
 }
 
-fn draw(f: &mut Frame, screen: &Screen) {
+/// The screen, `t` seconds after start for what moves.
+fn draw(f: &mut Frame, screen: &Screen, t: f32) {
     f.render_widget(Block::new().bg(NIGHT).fg(INK), f.area());
     let live = screen.problem.is_none() && screen.reading.is_some();
     let [bar, _, body, _, foot] = Layout::vertical([
@@ -157,17 +176,22 @@ fn draw(f: &mut Frame, screen: &Screen) {
     .horizontal_margin(2)
     .areas(f.area());
 
-    let dot = Span::raw("● ").fg(if live { LIME } else { PROBLEM });
+    let dot = Span::raw("● ").fg(match (&screen.reading, &screen.problem) {
+        (Some(_), None) => LIME,
+        (None, None) => DIM,
+        _ => PROBLEM,
+    });
     f.render_widget(Line::from(vec![dot, "UT612".into()]), bar);
+    let Some(reading) = &screen.reading else {
+        f.render_widget(Line::from(vec!["q".fg(STONE), " quit".fg(DIM)]), foot);
+        waiting(f, body, screen.problem.as_ref(), t);
+        return;
+    };
     let foot_text = match &screen.problem {
-        Some(problem) => Line::from(problem.as_str()).fg(PROBLEM),
+        Some(problem) => Line::from(problem.to_string()).fg(PROBLEM),
         None => Line::from(vec!["q".fg(STONE), " quit".fg(DIM)]),
     };
     f.render_widget(foot_text, foot);
-
-    let Some(reading) = &screen.reading else {
-        return;
-    };
     // A value on screen while something is wrong is an old one.
     let (ink, soft) = if live { (INK, STONE) } else { (DIM, DIM) };
     let [heading, _, value, _, secondary, _, graph] = Layout::vertical([
@@ -192,6 +216,129 @@ fn draw(f: &mut Frame, screen: &Screen) {
         );
     }
     trend(f, graph, &screen.trend);
+}
+
+/// No reading yet: a plug, what is wrong, and the steps to fix it, centred.
+fn waiting(f: &mut Frame, area: Rect, problem: Option<&ut612::Error>, t: f32) {
+    let (title, next) = advice(problem);
+    // The other problems are not about the steps: say what they are.
+    let detail = match (problem, next) {
+        (Some(e), None) => e.to_string(),
+        _ => String::new(),
+    };
+    let [art, _, heading, _, steps, _, detail_row] = Layout::vertical([
+        Constraint::Length(5),
+        Constraint::Length(1),
+        Constraint::Length(1),
+        Constraint::Length(1),
+        Constraint::Length(3),
+        Constraint::Length(1),
+        Constraint::Length(2),
+    ])
+    .flex(Flex::Center)
+    .areas(area);
+    for (y, line) in plug(next == Some(1), t, area.width).into_iter().enumerate() {
+        let row = Rect {
+            y: art.y + y as u16,
+            height: 1,
+            ..art
+        };
+        f.render_widget(line.centered(), row);
+    }
+    f.render_widget(Line::from(title).bold().centered(), heading);
+    let detail = Paragraph::new(detail).wrap(Wrap { trim: true }).centered();
+    f.render_widget(detail.fg(PROBLEM), detail_row);
+
+    let lines: Vec<Line> = STEPS
+        .iter()
+        .enumerate()
+        .flat_map(|(i, text)| {
+            let (mark, ink, mark_ink) = match next {
+                Some(n) if i < n => ("✓".to_string(), DIM, LIME),
+                Some(n) if i == n => ((i + 1).to_string(), INK, LIME),
+                Some(_) => ((i + 1).to_string(), DIM, DIM),
+                None => ((i + 1).to_string(), STONE, STONE),
+            };
+            let line = Line::from(vec![
+                Span::raw(format!(" {mark} ")).fg(mark_ink).bg(RAISED),
+                Span::raw(format!("  {text}")).fg(ink),
+            ]);
+            [line, Line::default()]
+        })
+        .collect();
+    let width = lines.iter().map(Line::width).max().unwrap_or(0) as u16;
+    let [steps] = Layout::horizontal([Constraint::Length(width)])
+        .flex(Flex::Center)
+        .areas(steps);
+    for (y, line) in lines.into_iter().take(3).enumerate() {
+        let row = Rect {
+            y: steps.y + y as u16,
+            height: 1,
+            ..steps
+        };
+        f.render_widget(line, row);
+    }
+}
+
+/// The plug's body, a little shorter than the socket.
+const BODY: [&str; 5] = [
+    "▄▄▄▄▄▄▄▄▄▄",
+    "██████████",
+    "██████████",
+    "██████████",
+    "▀▀▀▀▀▀▀▀▀▀",
+];
+
+/// Five rows: a plug moving toward its socket and back; once the meter is
+/// found, the plug in it and the meter's USB key blinking.
+fn plug(found: bool, t: f32, width: u16) -> Vec<Line<'static>> {
+    // 1.8 s there and back, easing in and out, as in the GUI.
+    let phase = 1.0 - (2.0 * (t / 1.8).fract() - 1.0).abs();
+    let ease = phase * phase * (3.0 - 2.0 * phase);
+    let gap = if found {
+        0
+    } else {
+        1 + (9.0 * (1.0 - ease)).round() as usize
+    };
+    let cable = (width as usize).saturating_sub(48).min(28) / 2;
+    let blink = ((t / 0.6) as u32).is_multiple_of(2);
+    let wire = |row: usize| {
+        let text = if row == 2 { "━" } else { " " };
+        Span::raw(text.repeat(cable)).fg(HAIRLINE)
+    };
+    (0..5)
+        .map(|row| {
+            // The prongs, at rows 1 and 3, and the socket's holes facing them.
+            let pin = row == 1 || row == 3;
+            let (prong, hole) = if pin {
+                ("██", "██")
+            } else {
+                ("  ", "  ")
+            };
+            let mut spans = vec![wire(row), Span::raw(BODY[row]).fg(STONE)];
+            if found {
+                // The prongs half in the socket.
+                spans.push(Span::raw(prong).fg(STONE));
+                let socket = if pin {
+                    Span::raw(hole).fg(STONE)
+                } else {
+                    Span::raw("██").fg(HAIRLINE)
+                };
+                spans.push(socket);
+            } else {
+                spans.push(Span::raw(prong.repeat(2)).fg(STONE));
+                spans.push(Span::raw(" ".repeat(gap)));
+                spans.push(Span::raw(if pin { "  " } else { "██" }).fg(HAIRLINE));
+            }
+            spans.push(Span::raw("████████").fg(HAIRLINE));
+            spans.push(wire(row));
+            if found {
+                let key = ["", "╭─────╮", "│ USB │", "╰─────╯", ""][row];
+                spans.push(Span::raw(format!("    {key:7}")).fg(if blink { LIME } else { DIM }));
+            }
+            Line::from(spans)
+        })
+        .collect()
 }
 
 /// Frequency and modes, as chips: ` 120 Hz   AUTO `.
@@ -397,7 +544,7 @@ mod tests {
 
     fn text(screen: &Screen) -> String {
         let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
-        terminal.draw(|f| draw(f, screen)).unwrap();
+        terminal.draw(|f| draw(f, screen, 0.0)).unwrap();
         let buffer = terminal.backend().buffer();
         (0..buffer.area.height)
             .map(|y| {
@@ -430,9 +577,23 @@ mod tests {
     #[test]
     fn a_problem_replaces_the_help() {
         let mut screen = settled();
-        screen.take(News::Problem("the meter sends nothing".into()));
+        screen.take(News::Problem(ut612::Error::Silent));
         let shown = text(&screen);
         assert!(shown.contains("the meter sends nothing"), "{shown}");
         assert!(!shown.contains("q quit"), "{shown}");
+    }
+
+    #[test]
+    fn without_readings_it_says_what_to_do() {
+        let mut screen = Screen::default();
+        screen.take(News::Problem(ut612::Error::NotFound));
+        let shown = text(&screen);
+        assert!(shown.contains("Meter not connected"), "{shown}");
+        assert!(shown.contains(STEPS[0]), "{shown}");
+
+        screen.take(News::Problem(ut612::Error::Silent));
+        let shown = text(&screen);
+        assert!(shown.contains("Meter found, but not sending"), "{shown}");
+        assert!(shown.contains("│ USB │"), "{shown}");
     }
 }

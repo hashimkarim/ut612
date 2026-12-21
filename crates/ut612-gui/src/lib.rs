@@ -53,7 +53,24 @@ pub fn window_options(cx: &App) -> WindowOptions {
 /// What the reading thread found.
 pub enum News {
     Reading(Reading),
-    Problem(String),
+    Problem(ut612::Error),
+}
+
+/// What to do to get readings.
+const STEPS: [&str; 2] = [
+    "Plug the USB cable into the meter and the PC",
+    "Press USB on the meter: it forgets this when switched off",
+];
+
+/// While there is no reading: a heading, and which of [`STEPS`] to do next
+/// if the problem says.
+fn advice(problem: Option<&ut612::Error>) -> (&'static str, Option<usize>) {
+    match problem {
+        None => ("Looking for the meter", None),
+        Some(ut612::Error::NotFound) => ("Meter not connected", Some(0)),
+        Some(ut612::Error::Silent) => ("Meter found, but not sending", Some(1)),
+        Some(_) => ("Cannot read the meter", None),
+    }
 }
 
 /// Read the meter until the window goes away, opening it again whenever it
@@ -67,7 +84,7 @@ pub fn follow(device: Option<String>, tx: UnboundedSender<News>) {
         let mut meter = match opened {
             Ok(meter) => meter,
             Err(e) => {
-                if tx.unbounded_send(News::Problem(e.to_string())).is_err() {
+                if tx.unbounded_send(News::Problem(e)).is_err() {
                     return;
                 }
                 thread::sleep(Duration::from_secs(1));
@@ -80,10 +97,10 @@ pub fn follow(device: Option<String>, tx: UnboundedSender<News>) {
                 // Still connected: a meter in USB mode again, or the next
                 // frame, can come.
                 Err(e @ (ut612::Error::Silent | ut612::Error::UnknownCode { .. })) => {
-                    News::Problem(e.to_string())
+                    News::Problem(e)
                 }
                 Err(e) => {
-                    let _ = tx.unbounded_send(News::Problem(e.to_string()));
+                    let _ = tx.unbounded_send(News::Problem(e));
                     thread::sleep(Duration::from_secs(1));
                     break;
                 }
@@ -98,7 +115,7 @@ pub fn follow(device: Option<String>, tx: UnboundedSender<News>) {
 pub struct Live {
     reading: Option<Reading>,
     /// Since the last reading, if anything went wrong.
-    problem: Option<SharedString>,
+    problem: Option<ut612::Error>,
     /// Recent primary values of one kind, oldest first, with their text.
     trend: VecDeque<(f64, SharedString)>,
     _listen: Task<()>,
@@ -123,7 +140,7 @@ impl Live {
 
     pub fn take(&mut self, news: News, cx: &mut Context<Self>) {
         match news {
-            News::Problem(text) => self.problem = Some(text.into()),
+            News::Problem(e) => self.problem = Some(e),
             News::Reading(reading) => {
                 // A new quantity, unit or frequency starts a new graph.
                 let kind = |r: &Reading| (r.primary.quantity, r.primary.unit, r.frequency);
@@ -233,23 +250,18 @@ impl Render for Live {
                 .items_center()
                 .gap_2()
                 .px_3()
-                .child(
-                    div()
-                        .size(px(8.))
-                        .rounded_full()
-                        .bg(c(if live { LIME } else { PROBLEM })),
-                )
+                .child(div().size(px(8.)).rounded_full().bg(c(
+                    match (&self.reading, &self.problem) {
+                        (Some(_), None) => LIME,
+                        (None, None) => DIM,
+                        _ => PROBLEM,
+                    },
+                )))
                 .child(div().text_size(px(14.)).child("UT612")),
         );
         let mut body = div().flex().flex_col().flex_1().min_h_0().p_5().gap_3();
         match &self.reading {
-            None => {
-                let text = self
-                    .problem
-                    .clone()
-                    .unwrap_or("Waiting for the meter…".into());
-                body = body.child(div().text_color(c(PROBLEM)).child(text));
-            }
+            None => body = body.child(waiting(self.problem.as_ref())),
             Some(reading) => {
                 // A value on screen while something is wrong is an old one.
                 let ink = if live { INK } else { DIM };
@@ -271,12 +283,12 @@ impl Render for Live {
                         )
                     })
                     .child(self.graph())
-                    .when_some(self.problem.clone(), |d, problem| {
+                    .when_some(self.problem.as_ref(), |d, problem| {
                         d.child(
                             div()
                                 .text_size(px(13.))
                                 .text_color(c(PROBLEM))
-                                .child(problem),
+                                .child(problem.to_string()),
                         )
                     });
             }
@@ -289,6 +301,130 @@ impl Render for Live {
             .text_color(c(INK))
             .child(bar)
             .child(body)
+    }
+}
+
+/// No reading yet: a plug, what is wrong, and the steps to fix it, centred.
+fn waiting(problem: Option<&ut612::Error>) -> Div {
+    let (title, next) = advice(problem);
+    let steps = STEPS.iter().enumerate().map(|(i, text)| {
+        let (mark, ink, mark_ink) = match next {
+            Some(n) if i < n => ("✓".to_string(), DIM, LIME),
+            Some(n) if i == n => ((i + 1).to_string(), INK, LIME),
+            Some(_) => ((i + 1).to_string(), DIM, DIM),
+            None => ((i + 1).to_string(), STONE, STONE),
+        };
+        div()
+            .flex()
+            .items_center()
+            .gap_3()
+            .child(
+                div()
+                    .size(px(24.))
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .justify_center()
+                    .rounded_full()
+                    .bg(c(RAISED))
+                    .text_size(px(13.))
+                    .text_color(c(mark_ink))
+                    .child(mark),
+            )
+            .child(div().text_size(px(15.)).text_color(c(ink)).child(*text))
+    });
+    // The other problems are not about the steps: say what they are.
+    let detail = match (problem, next) {
+        (Some(e), None) => Some(e.to_string()),
+        _ => None,
+    };
+    div()
+        .flex()
+        .flex_col()
+        .flex_1()
+        .items_center()
+        .justify_center()
+        .gap_6()
+        .child(plug(next == Some(1)))
+        .child(div().text_size(px(26.)).child(title))
+        .child(div().flex().flex_col().gap_3().children(steps))
+        .when_some(detail, |d, detail| {
+            d.child(
+                div()
+                    .text_size(px(13.))
+                    .text_color(c(PROBLEM))
+                    .child(detail),
+            )
+        })
+}
+
+/// A plug moving toward its socket and back; once the meter is found, the
+/// plug in it and the meter's USB key blinking.
+fn plug(found: bool) -> Div {
+    let cable = || div().w(px(90.)).h(px(6.)).rounded(px(3.)).bg(c(HAIRLINE));
+    let prong = || div().w(px(22.)).h(px(9.)).bg(c(STONE));
+    let plug = div()
+        .flex()
+        .items_center()
+        .child(cable())
+        .child(div().w(px(70.)).h(px(48.)).rounded(px(9.)).bg(c(STONE)))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(12.))
+                .child(prong())
+                .child(prong()),
+        );
+    let hole = || div().w(px(12.)).h(px(9.)).bg(c(NIGHT));
+    let socket = div()
+        .flex()
+        .items_center()
+        .child(
+            div()
+                .w(px(70.))
+                .h(px(64.))
+                .flex()
+                .flex_col()
+                .justify_center()
+                .gap(px(12.))
+                .rounded(px(9.))
+                .bg(c(RAISED))
+                .border_1()
+                .border_color(c(HAIRLINE))
+                .child(hole())
+                .child(hole()),
+        )
+        .child(cable());
+    let gap = div().h(px(1.));
+    let row = div().flex().items_center().child(plug);
+    if found {
+        let key = div()
+            .px_3()
+            .py_1()
+            .rounded(px(8.))
+            .border_2()
+            .border_color(c(LIME))
+            .text_size(px(18.))
+            .text_color(c(LIME))
+            .child("USB")
+            .with_animation(
+                "usb",
+                Animation::new(Duration::from_millis(1200))
+                    .repeat()
+                    .with_easing(pulsating_between(0.25, 1.0)),
+                |key, t| key.opacity(t),
+            );
+        row.child(socket).child(div().ml_6().child(key))
+    } else {
+        let gap = gap.with_animation(
+            "plug",
+            Animation::new(Duration::from_millis(1800))
+                .repeat()
+                .with_easing(bounce(ease_in_out)),
+            |gap, t| gap.w(px(64. - 56. * t)),
+        );
+        row.child(gap).child(socket)
     }
 }
 
