@@ -194,26 +194,44 @@ fn draw(f: &mut Frame, screen: &Screen, t: f32) {
     f.render_widget(foot_text, foot);
     // A value on screen while something is wrong is an old one.
     let (ink, soft) = if live { (INK, STONE) } else { (DIM, DIM) };
-    let [heading, _, value, _, secondary, _, graph] = Layout::vertical([
-        Constraint::Length(1),
-        Constraint::Length(1),
+    let [value_row, _, secondary, _, graph] = Layout::vertical([
         Constraint::Length(6),
         Constraint::Length(1),
-        Constraint::Length(1),
+        Constraint::Length(3),
         Constraint::Length(1),
         Constraint::Min(0),
     ])
     .areas(body);
+    f.render_widget(tags(reading).right_aligned(), bar);
 
-    let quantity = reading.primary.quantity.map(|q| q.to_string());
-    f.render_widget(Line::from(quantity.unwrap_or_default()).fg(STONE), heading);
-    f.render_widget(tags(reading).right_aligned(), heading);
-    big(f, value, &reading.primary.text, ink);
-    if reading.secondary.state != State::Blank {
-        f.render_widget(
-            Line::from(reading.secondary.to_string()).fg(soft),
-            secondary,
-        );
+    // The quantity beside the value, at its top, as on the display.
+    let quantity = reading
+        .primary
+        .quantity
+        .map(|q| q.to_string())
+        .unwrap_or_default();
+    let width: usize = quantity
+        .chars()
+        .filter_map(glyph)
+        .map(|g| g[0].chars().count() + 1)
+        .sum();
+    let [name, _, value] = Layout::horizontal([
+        Constraint::Length(width as u16),
+        Constraint::Length(if width > 0 { 2 } else { 0 }),
+        Constraint::Min(0),
+    ])
+    .areas(value_row);
+    big(f, name, &quantity, "", soft, &[1]);
+    let (number, unit) = split_unit(&reading.primary.text);
+    big(f, value, number, unit, ink, &[2, 1]);
+    let second = &reading.secondary;
+    if second.state != State::Blank {
+        let (number, unit) = split_unit(&second.text);
+        let text = match second.quantity {
+            Some(quantity) => format!("{quantity} {number}"),
+            None => number.to_string(),
+        };
+        big(f, secondary, &text, unit, soft, &[1]);
     }
     trend(f, graph, &screen.trend);
 }
@@ -373,7 +391,8 @@ fn tags(reading: &Reading) -> Line<'static> {
     Line::from(spans)
 }
 
-/// Digits three rows high, drawn like a meter's segments.
+/// Digits, and the letters of the meter's names, three rows high, drawn like
+/// a meter's segments.
 fn glyph(c: char) -> Option<[&'static str; 3]> {
     Some(match c {
         '0' | 'O' => ["█▀▀█", "█  █", "█▄▄█"],
@@ -389,42 +408,89 @@ fn glyph(c: char) -> Option<[&'static str; 3]> {
         'L' => ["█   ", "█   ", "█▄▄▄"],
         '-' => ["    ", "▀▀▀▀", "    "],
         '.' => [" ", " ", "▄"],
+        ' ' => [" ", " ", " "],
+        'C' => ["█▀▀▀", "█   ", "█▄▄▄"],
+        'D' => ["█▀▀▄", "█  █", "█▄▄▀"],
+        'E' => ["█▀▀▀", "█▀▀ ", "█▄▄▄"],
+        'Q' => ["█▀▀█ ", "█  █ ", "█▄▄█▄"],
+        'R' => ["█▀▀█", "█▀█▀", "█  █"],
+        'S' => ["█▀▀▀", "▀▀▀█", "▄▄▄█"],
+        's' => ["    ", "█▀▀▀", "▄▄▄█"],
+        'p' => ["    ", "█▀▀█", "█▀▀▀"],
+        'θ' => ["▄▀▀▄", "█▀▀█", "▀▄▄▀"],
+        // Units.
+        'F' => ["█▀▀▀", "█▀▀ ", "█   "],
+        'H' => ["█  █", "█▀▀█", "█  █"],
+        'M' => ["█▄ ▄█", "█ ▀ █", "█   █"],
+        'k' => ["█  ▄", "█▄▀ ", "█ ▀▄"],
+        'm' => ["     ", "█▀█▀▄", "█ █ █"],
+        'n' => ["    ", "█▀▀▄", "█  █"],
+        'µ' => ["    ", "█  █", "█▀▀▀"],
+        'Ω' => ["▄▀▀▀▀▄", "▀▄  ▄▀", "▀▀  ▀▀"],
+        '%' => ["▀ ▄▀", " ▄▀ ", "▄▀ ▄"],
+        '°' => ["█▀█", "▀▀▀", "   "],
         _ => return None,
     })
 }
 
-/// The number in large digits with its unit beside it, as on the display: at
-/// twice the size where that fits, and as plain text where neither does or it
-/// has other characters.
-fn big(f: &mut Frame, area: Rect, text: &str, ink: Color) {
-    let (number, unit) = text.split_once(' ').unwrap_or((text, ""));
-    let rows = number
-        .chars()
-        .map(glyph)
-        .collect::<Option<Vec<_>>>()
-        .and_then(|glyphs| {
-            [2, 1]
+/// A value's number and its unit, as the meter writes them: `4.700 nF`,
+/// `-87.5°`, `OL`.
+fn split_unit(text: &str) -> (&str, &str) {
+    match text.split_once(' ') {
+        Some(parts) => parts,
+        None => match text.strip_suffix('°') {
+            Some(number) => (number, "°"),
+            None => (text, ""),
+        },
+    }
+}
+
+/// `text` in segment letters at the first of `scales` that fits, and `unit`
+/// after it at the small size, on its baseline as on the display. All as plain
+/// text where nothing fits or a character has no glyph.
+fn big(f: &mut Frame, area: Rect, text: &str, unit: &str, ink: Color, scales: &[usize]) {
+    let glyphs = |t: &str| t.chars().map(glyph).collect::<Option<Vec<_>>>();
+    let small_unit = match glyphs(unit) {
+        Some(g) if !g.is_empty() => Some(digits(&g, 1)),
+        _ => None,
+    };
+    // At each size: the unit in segments, then as plain text on the last row.
+    let choices = glyphs(text).into_iter().flat_map(|text| {
+        let small_unit = small_unit.clone();
+        scales.iter().flat_map(move |&scale| {
+            let rows = digits(&text, scale);
+            let plain = if unit.is_empty() {
+                vec![]
+            } else {
+                vec![unit.to_string()]
+            };
+            [small_unit.clone(), Some(plain)]
                 .into_iter()
-                .map(|scale| digits(&glyphs, scale))
-                .find(|rows| {
-                    rows.len() <= area.height as usize
-                        && rows[0].chars().count() + unit.chars().count() <= area.width as usize
-                })
-        });
-    let Some(mut rows) = rows else {
-        f.render_widget(Line::from(text.to_string()).bold().fg(ink), area);
+                .flatten()
+                .map(move |u| (rows.clone(), u))
+        })
+    });
+    let fits = |(rows, unit): &(Vec<String>, Vec<String>)| {
+        let unit_width = unit.first().map_or(0, |r| r.chars().count() + 1);
+        rows.len() <= area.height as usize
+            && rows[0].chars().count() + unit_width <= area.width as usize
+    };
+    let Some((rows, unit_rows)) = choices.into_iter().find(fits) else {
+        let plain = format!("{text} {unit}");
+        f.render_widget(Line::from(plain.trim().to_string()).bold().fg(ink), area);
         return;
     };
-    if let Some(last) = rows.last_mut() {
-        last.push_str(unit);
-    }
+    // The unit's rows end with the text's.
+    let below = rows.len() - unit_rows.len();
     for (y, row) in rows.into_iter().enumerate() {
-        let line = Rect {
+        let unit = y.checked_sub(below).and_then(|i| unit_rows.get(i));
+        let line = format!(" {}", unit.map_or("", |u| u.as_str()));
+        let rect = Rect {
             y: area.y + y as u16,
             height: 1,
             ..area
         };
-        f.render_widget(Line::from(row).fg(ink), line);
+        f.render_widget(Line::from(row + &line).fg(ink), rect);
     }
 }
 
@@ -561,10 +627,8 @@ mod tests {
         let shown = text(&settled());
         for part in [
             "UT612",
-            "Cs",
             " 120 Hz ",
             " AUTO ",
-            "ESR 0.65 Ω",
             "78.25 µF",
             "87.25 µF",
             "now",

@@ -28,6 +28,7 @@ mod shot {
     const CAPACITOR: &str = "00 0d 01 38 00 02 22 15 5a 00 03 00 41 0a 80 0d 0a";
     const OPEN: &str = "00 0d e0 58 00 01 4e 20 39 43 02 32 c5 00 a2 0d 0a";
     const RESISTOR: &str = "00 0d 81 b8 00 04 15 70 13 00 00 4e 20 00 85 0d 0a";
+    const PARALLEL: &str = "00 0d 81 38 00 02 22 1d 5a 00 04 fc 95 71 00 0d 0a";
 
     fn decode(hex: &str) -> Reading {
         let bytes: Vec<u8> = hex
@@ -64,6 +65,7 @@ mod shot {
             ("live", settling()),
             ("open", vec![News::Reading(decode(OPEN))]),
             ("hold", vec![News::Reading(decode(RESISTOR))]),
+            ("theta", vec![News::Reading(decode(PARALLEL))]),
             ("silent", silent),
         ]
     }
