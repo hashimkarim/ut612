@@ -5,7 +5,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use clap::Parser;
+use clap::{Parser, ValueEnum};
 use ratatui::crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
 use ratatui::layout::{Constraint, Flex, Layout, Rect};
 use ratatui::style::{Color, Style, Stylize};
@@ -14,6 +14,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Axis, Block, Borders, Chart, Dataset, GraphType, Paragraph, Wrap};
 use ratatui::{DefaultTerminal, Frame};
 use ut612::{Meter, Reading, State};
+use ut612_segments::{self as segments, Pixels, split_unit};
 
 /// Show the meter's readings live. Turn on USB mode on the meter first.
 #[derive(Parser)]
@@ -23,6 +24,19 @@ struct Cli {
     /// have its USB ID.
     #[arg(long, short, env = "UT612_DEVICE")]
     device: Option<String>,
+    /// How to draw the values; `f` switches while running.
+    #[arg(long, value_enum, default_value = "pixel")]
+    font: Font,
+}
+
+/// How the values are drawn.
+#[derive(Clone, Copy, Default, PartialEq, ValueEnum)]
+enum Font {
+    /// In large segment letters, as on the meter's display.
+    #[default]
+    Pixel,
+    /// In the terminal's own font.
+    Smooth,
 }
 
 /// How many readings the graph shows: a minute's worth, at five a second.
@@ -39,10 +53,10 @@ const LIME: Color = Color::Rgb(0xd4, 0xff, 0x24);
 const PROBLEM: Color = Color::Rgb(0xff, 0x7e, 0x77);
 
 fn main() -> std::io::Result<()> {
-    let cli = Cli::parse();
+    let Cli { device, font } = Cli::parse();
     let (tx, rx) = mpsc::channel();
-    thread::spawn(move || follow(cli.device, tx));
-    ratatui::run(|terminal| run(terminal, rx))
+    thread::spawn(move || follow(device, tx));
+    ratatui::run(|terminal| run(terminal, rx, font))
 }
 
 /// What the reading thread found.
@@ -114,6 +128,7 @@ struct Screen {
     problem: Option<ut612::Error>,
     /// Recent primary values of one kind, oldest first, with their text.
     trend: VecDeque<(f64, String)>,
+    font: Font,
 }
 
 impl Screen {
@@ -139,8 +154,11 @@ impl Screen {
     }
 }
 
-fn run(terminal: &mut DefaultTerminal, rx: Receiver<News>) -> std::io::Result<()> {
-    let mut screen = Screen::default();
+fn run(terminal: &mut DefaultTerminal, rx: Receiver<News>, font: Font) -> std::io::Result<()> {
+    let mut screen = Screen {
+        font,
+        ..Screen::default()
+    };
     let start = Instant::now();
     loop {
         for news in rx.try_iter() {
@@ -152,10 +170,17 @@ fn run(terminal: &mut DefaultTerminal, rx: Receiver<News>) -> std::io::Result<()
         {
             let ctrl_c =
                 key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL);
-            if key.kind == KeyEventKind::Press
-                && (ctrl_c || matches!(key.code, KeyCode::Char('q') | KeyCode::Esc))
-            {
+            if key.kind != KeyEventKind::Press {
+                continue;
+            }
+            if ctrl_c || matches!(key.code, KeyCode::Char('q') | KeyCode::Esc) {
                 return Ok(());
+            }
+            if key.code == KeyCode::Char('f') {
+                screen.font = match screen.font {
+                    Font::Pixel => Font::Smooth,
+                    Font::Smooth => Font::Pixel,
+                };
             }
         }
     }
@@ -182,48 +207,56 @@ fn draw(f: &mut Frame, screen: &Screen, t: f32) {
         _ => PROBLEM,
     });
     f.render_widget(Line::from(vec![dot, "UT612".into()]), bar);
+    let help = Line::from(vec![
+        "q".fg(STONE),
+        " quit   ".fg(DIM),
+        "f".fg(STONE),
+        " font".fg(DIM),
+    ]);
     let Some(reading) = &screen.reading else {
-        f.render_widget(Line::from(vec!["q".fg(STONE), " quit".fg(DIM)]), foot);
+        f.render_widget(help, foot);
         waiting(f, body, screen.problem.as_ref(), t);
         return;
     };
     let foot_text = match &screen.problem {
         Some(problem) => Line::from(problem.to_string()).fg(PROBLEM),
-        None => Line::from(vec!["q".fg(STONE), " quit".fg(DIM)]),
+        None => help,
     };
     f.render_widget(foot_text, foot);
     // A value on screen while something is wrong is an old one.
     let (ink, soft) = if live { (INK, STONE) } else { (DIM, DIM) };
-    let [value_row, _, secondary, _, graph] = Layout::vertical([
-        Constraint::Length(5),
+    // Sized to the terminal as the GUI's text is to its window: the value 88
+    // of 450 pixels high, the labels 30.
+    let height = f.area().height as usize;
+    let (value_rows, label_rows) = match screen.font {
+        Font::Pixel => (
+            (height * 88 + 225) / 450,
+            if height * 30 / 450 >= 2 { 3 } else { 1 },
+        ),
+        Font::Smooth => (1, 1),
+    };
+    let value_sizes: Vec<Size> = (3..=value_rows).rev().map(Size::Seven).collect();
+    let label_sizes: &[Size] = if label_rows == 3 { &[Size::Small] } else { &[] };
+    let [heading, _, value, _, secondary, _, graph] = Layout::vertical([
+        Constraint::Length(label_rows as u16),
         Constraint::Length(1),
-        Constraint::Length(3),
+        Constraint::Length(value_rows.max(1) as u16),
+        Constraint::Length(1),
+        Constraint::Length(label_rows as u16),
         Constraint::Length(1),
         Constraint::Min(0),
     ])
     .areas(body);
-    f.render_widget(tags(reading).right_aligned(), bar);
 
-    // The quantity beside the value, at its top, as on the display.
     let quantity = reading
         .primary
         .quantity
         .map(|q| q.to_string())
         .unwrap_or_default();
-    let width: usize = quantity
-        .chars()
-        .filter_map(glyph)
-        .map(|g| g[0].chars().count() + 1)
-        .sum();
-    let [name, _, value] = Layout::horizontal([
-        Constraint::Length(width as u16),
-        Constraint::Length(if width > 0 { 2 } else { 0 }),
-        Constraint::Min(0),
-    ])
-    .areas(value_row);
-    big(f, name, &quantity, "", soft, &[Size::Small]);
+    big(f, heading, &quantity, "", soft, label_sizes);
+    f.render_widget(tags(reading).right_aligned(), heading);
     let (number, unit) = split_unit(&reading.primary.text);
-    big(f, value, number, unit, ink, &[Size::Tall, Size::Small]);
+    big(f, value, number, unit, ink, &value_sizes);
     let second = &reading.secondary;
     if second.state != State::Blank {
         let (number, unit) = split_unit(&second.text);
@@ -231,7 +264,7 @@ fn draw(f: &mut Frame, screen: &Screen, t: f32) {
             Some(quantity) => format!("{quantity} {number}"),
             None => number.to_string(),
         };
-        big(f, secondary, &text, unit, soft, &[Size::Small]);
+        big(f, secondary, &text, unit, soft, label_sizes);
     }
     trend(f, graph, &screen.trend);
 }
@@ -391,106 +424,56 @@ fn tags(reading: &Reading) -> Line<'static> {
     Line::from(spans)
 }
 
-/// Digits, and the letters of the meter's names, three rows high, drawn like
-/// a meter's segments.
-fn glyph(c: char) -> Option<[&'static str; 3]> {
-    Some(match c {
-        '0' | 'O' => ["█▀▀█", "█  █", "█▄▄█"],
-        '1' => ["   █", "   █", "   █"],
-        '2' => ["▀▀▀█", "█▀▀▀", "█▄▄▄"],
-        '3' => ["▀▀▀█", " ▀▀█", "▄▄▄█"],
-        '4' => ["█  █", "▀▀▀█", "   █"],
-        '5' => ["█▀▀▀", "▀▀▀█", "▄▄▄█"],
-        '6' => ["█▀▀▀", "█▀▀█", "█▄▄█"],
-        '7' => ["▀▀▀█", "   █", "   █"],
-        '8' => ["█▀▀█", "█▀▀█", "█▄▄█"],
-        '9' => ["█▀▀█", "▀▀▀█", "▄▄▄█"],
-        'L' => ["█   ", "█   ", "█▄▄▄"],
-        '-' => ["    ", "▀▀▀▀", "    "],
-        '.' => [" ", " ", "▄"],
-        ' ' => [" ", " ", " "],
-        'C' => ["█▀▀▀", "█   ", "█▄▄▄"],
-        'D' => ["█▀▀▄", "█  █", "█▄▄▀"],
-        'E' => ["█▀▀▀", "█▀▀ ", "█▄▄▄"],
-        'Q' => ["█▀▀█ ", "█  █ ", "█▄▄█▄"],
-        'R' => ["█▀▀█", "█▀█▀", "█  █"],
-        'S' => ["█▀▀▀", "▀▀▀█", "▄▄▄█"],
-        's' => ["    ", "█▀▀▀", "▄▄▄█"],
-        'p' => ["    ", "█▀▀█", "█▀▀▀"],
-        'θ' => ["▄▀▀▄", "█▀▀█", "▀▄▄▀"],
-        // Units.
-        'F' => ["█▀▀▀", "█▀▀ ", "█   "],
-        'H' => ["█  █", "█▀▀█", "█  █"],
-        'M' => ["█▄ ▄█", "█ ▀ █", "█   █"],
-        'k' => ["█  ▄", "█▄▀ ", "█ ▀▄"],
-        'm' => ["     ", "█▀█▀▄", "█ █ █"],
-        'n' => ["    ", "█▀▀▄", "█  █"],
-        'µ' => ["    ", "█  █", "█▀▀▀"],
-        'Ω' => ["▄▀▀▀▀▄", "▀▄  ▄▀", "▀▀  ▀▀"],
-        '%' => ["▀ ▄▀", " ▄▀ ", "▄▀ ▄"],
-        '°' => ["█▀█", "▀▀▀", "   "],
-        _ => return None,
-    })
-}
-
-/// A value's number and its unit, as the meter writes them: `4.700 nF`,
-/// `-87.5°`, `OL`.
-fn split_unit(text: &str) -> (&str, &str) {
-    match text.split_once(' ') {
-        Some(parts) => parts,
-        None => match text.strip_suffix('°') {
-            Some(number) => (number, "°"),
-            None => (text, ""),
-        },
-    }
-}
-
 /// How large to draw text.
 #[derive(Clone, Copy)]
 enum Size {
-    /// Thin seven-segment digits five rows high, for the value.
-    Tall,
-    /// [`glyph`]s, three rows high.
+    /// Seven-segment digits this many rows high.
+    Seven(usize),
+    /// The small segment font, three rows high.
     Small,
 }
 
 /// `text` in segment letters at the first of `sizes` that fits, and `unit`
-/// after it at the small size, on its baseline as on the display. All as plain
-/// text where nothing fits or a character has no glyph.
+/// after it in the small font, on its baseline as on the display. As plain
+/// text where nothing fits, a character has no glyph, or `sizes` is empty;
+/// bold if it was to be seven-segment digits.
 fn big(f: &mut Frame, area: Rect, text: &str, unit: &str, ink: Color, sizes: &[Size]) {
-    let glyphs = |t: &str| t.chars().map(glyph).collect::<Option<Vec<_>>>();
-    let small_unit = match glyphs(unit) {
-        Some(g) if !g.is_empty() => Some(digits(&g)),
+    let small_unit = match segments::small(unit) {
+        Some(p) if !unit.is_empty() => Some(blocks(&p)),
         _ => None,
     };
-    // At each size: the unit in segments, then as plain text on the last row.
-    let drawn = sizes.iter().filter_map(|size| match size {
-        Size::Tall => segments(text),
-        Size::Small => glyphs(text).map(|g| digits(&g)),
-    });
     let plain = if unit.is_empty() {
         vec![]
     } else {
         vec![unit.to_string()]
     };
-    let choices = drawn.flat_map(|rows| {
-        [small_unit.clone(), Some(plain.clone())]
-            .into_iter()
-            .flatten()
-            .map(move |u| (rows.clone(), u))
-    });
+    // At each size: the unit in segments, then as plain text on the last row.
+    let choices = sizes
+        .iter()
+        .filter_map(|size| match size {
+            Size::Seven(rows) => segments::seven(text, 2 * rows),
+            Size::Small => segments::small(text),
+        })
+        .flat_map(|pixels| {
+            let rows = blocks(&pixels);
+            [small_unit.clone(), Some(plain.clone())]
+                .into_iter()
+                .flatten()
+                .map(move |u| (rows.clone(), u))
+        });
     let fits = |(rows, unit): &(Vec<String>, Vec<String>)| {
         let unit_width = unit.first().map_or(0, |r| r.chars().count() + 1);
         rows.len() <= area.height as usize
             && rows[0].chars().count() + unit_width <= area.width as usize
     };
     let Some((rows, unit_rows)) = choices.into_iter().find(fits) else {
-        let plain = format!("{text} {unit}");
-        f.render_widget(Line::from(plain.trim().to_string()).bold().fg(ink), area);
+        let plain = Line::from(format!("{text} {unit}").trim().to_string()).fg(ink);
+        let bold = matches!(sizes.first(), Some(Size::Seven(_)));
+        f.render_widget(if bold { plain.bold() } else { plain }, area);
         return;
     };
     // The unit's rows end with the text's.
-    let below = rows.len() - unit_rows.len();
+    let below = rows.len().saturating_sub(unit_rows.len());
     for (y, row) in rows.into_iter().enumerate() {
         let unit = y.checked_sub(below).and_then(|i| unit_rows.get(i));
         let line = format!(" {}", unit.map_or("", |u| u.as_str()));
@@ -503,75 +486,8 @@ fn big(f: &mut Frame, area: Rect, text: &str, unit: &str, ink: Color, sizes: &[S
     }
 }
 
-/// The glyphs side by side, a blank column after each: three rows of half
-/// blocks.
-fn digits(glyphs: &[[&str; 3]]) -> Vec<String> {
-    (0..3)
-        .map(|row| glyphs.iter().map(|g| format!("{} ", g[row])).collect())
-        .collect()
-}
-
-/// `text` in thin seven-segment digits, ten pixels high: five rows of half
-/// blocks. `None` if a character has no segments.
-fn segments(text: &str) -> Option<Vec<String>> {
-    const W: usize = 6;
-    const H: usize = 10;
-    const MID: usize = 4;
-    let mut pixels = vec![Vec::new(); H];
-    for c in text.chars() {
-        let mut glyph = match c {
-            '.' => vec![vec![false; 2]; H],
-            _ => vec![vec![false; W]; H],
-        };
-        // Segments a to g: top, upper right, lower right, bottom, lower left,
-        // upper left, middle.
-        let lit: &[u8] = match c {
-            '0' | 'O' => b"abcdef",
-            '1' => b"bc",
-            '2' => b"abged",
-            '3' => b"abgcd",
-            '4' => b"fgbc",
-            '5' => b"afgcd",
-            '6' => b"afgecd",
-            '7' => b"abc",
-            '8' => b"abcdefg",
-            '9' => b"abcdfg",
-            '-' => b"g",
-            'L' => b"fed",
-            '.' => {
-                glyph[H - 1][0] = true;
-                b""
-            }
-            _ => return None,
-        };
-        for segment in lit {
-            match segment {
-                b'a' => glyph[0].fill(true),
-                b'd' => glyph[H - 1].fill(true),
-                b'g' => glyph[MID].fill(true),
-                _ => {
-                    let x = if b"bc".contains(segment) { W - 1 } else { 0 };
-                    let ys = if b"bf".contains(segment) {
-                        0..=MID
-                    } else {
-                        MID..=H - 1
-                    };
-                    for y in ys {
-                        glyph[y][x] = true;
-                    }
-                }
-            }
-        }
-        for (row, part) in pixels.iter_mut().zip(glyph) {
-            row.extend(part);
-            row.extend([false; 2]);
-        }
-    }
-    Some(blocks(&pixels))
-}
-
 /// Rows of pixels as half blocks, two pixel rows to a character row.
-fn blocks(pixels: &[Vec<bool>]) -> Vec<String> {
+fn blocks(pixels: &Pixels) -> Vec<String> {
     pixels
         .chunks(2)
         .map(|pair| {
@@ -716,5 +632,15 @@ mod tests {
         let shown = text(&screen);
         assert!(shown.contains("Meter found, but not sending"), "{shown}");
         assert!(shown.contains("│ USB │"), "{shown}");
+    }
+
+    #[test]
+    fn the_smooth_font_writes_values_as_text() {
+        let mut screen = settled();
+        screen.font = Font::Smooth;
+        let shown = text(&screen);
+        for part in ["Cs", "87.25 µF", "ESR 0.65 Ω", "f font"] {
+            assert!(shown.contains(part), "no {part:?} in\n{shown}");
+        }
     }
 }

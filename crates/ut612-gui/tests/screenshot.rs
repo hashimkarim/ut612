@@ -85,7 +85,16 @@ mod shot {
             gpui_kit::init(cx);
             ut612_gui::install(cx);
         });
-        for (name, news) in states() {
+        // Each view in the smooth font, and those with a reading in the pixel
+        // font too.
+        let views = states()
+            .into_iter()
+            .map(|(name, news)| (name.to_string(), news, false));
+        let pixel = states().into_iter().filter_map(|(name, news)| {
+            let reading = news.iter().any(|n| matches!(n, News::Reading(_)));
+            reading.then(|| (format!("{name}-pixel"), news, true))
+        });
+        for (name, news, pixel) in views.chain(pixel) {
             let (tx, rx) = unbounded();
             let opening = cx.update(|cx| {
                 let options = WindowOptions {
@@ -96,7 +105,9 @@ mod shot {
                     show: false,
                     ..ut612_gui::window_options(cx)
                 };
-                gpui_kit::open_window(options, cx, move |_, cx| cx.new(|cx| Live::new(rx, cx)))
+                gpui_kit::open_window(options, cx, move |_, cx| {
+                    cx.new(|cx| Live::new(rx, pixel, cx))
+                })
             });
             cx.run_until_parked();
             let (handle, _) = cx.foreground_executor().block_test(opening).unwrap();

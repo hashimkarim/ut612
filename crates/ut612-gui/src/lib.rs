@@ -7,11 +7,13 @@ use std::time::Duration;
 
 use futures::StreamExt as _;
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender};
-use gpui_kit::component::TitleBar;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::theme::{Theme, ThemeMode};
+use gpui_kit::component::{Sizable as _, TitleBar};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use ut612::{Meter, Reading, State};
+use ut612_segments::{self as segments, Pixels, split_unit};
 
 /// How many readings the graph shows: a minute's worth, at five a second.
 const SPAN: usize = 300;
@@ -118,11 +120,13 @@ pub struct Live {
     problem: Option<ut612::Error>,
     /// Recent primary values of one kind, oldest first, with their text.
     trend: VecDeque<(f64, SharedString)>,
+    /// Values in the pixel font, as in the TUI, rather than smooth text.
+    pixel: bool,
     _listen: Task<()>,
 }
 
 impl Live {
-    pub fn new(mut rx: UnboundedReceiver<News>, cx: &mut Context<Self>) -> Self {
+    pub fn new(mut rx: UnboundedReceiver<News>, pixel: bool, cx: &mut Context<Self>) -> Self {
         let listen = cx.spawn(async move |this, cx| {
             while let Some(news) = rx.next().await {
                 if this.update(cx, |s, cx| s.take(news, cx)).is_err() {
@@ -134,6 +138,7 @@ impl Live {
             reading: None,
             problem: None,
             trend: VecDeque::new(),
+            pixel,
             _listen: listen,
         }
     }
@@ -242,11 +247,12 @@ impl Live {
 }
 
 impl Render for Live {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let live = self.problem.is_none() && self.reading.is_some();
         let bar = TitleBar::new().h(px(40.)).child(
             div()
                 .flex()
+                .flex_1()
                 .items_center()
                 .gap_2()
                 .px_3()
@@ -257,7 +263,22 @@ impl Render for Live {
                         _ => PROBLEM,
                     },
                 )))
-                .child(div().text_size(px(15.)).child("UT612")),
+                .child(div().text_size(px(15.)).child("UT612"))
+                .child(div().flex_1())
+                .child(
+                    Button::new("font")
+                        .ghost()
+                        .small()
+                        .label(if self.pixel {
+                            "Font: pixel"
+                        } else {
+                            "Font: smooth"
+                        })
+                        .on_click(cx.listener(|s, _, _, cx| {
+                            s.pixel = !s.pixel;
+                            cx.notify();
+                        })),
+                ),
         );
         let mut body = div().flex().flex_col().flex_1().min_h_0().p_5().gap_3();
         match &self.reading {
@@ -265,22 +286,19 @@ impl Render for Live {
             Some(reading) => {
                 // A value on screen while something is wrong is an old one.
                 let ink = if live { INK } else { DIM };
+                let soft = if live { STONE } else { DIM };
+                let pixel = self.pixel;
+                let second = &reading.secondary;
                 body = body
-                    .child(heading(reading))
-                    .child(
-                        div()
-                            .text_size(px(80.))
-                            .line_height(px(88.))
-                            .text_color(c(ink))
-                            .child(SharedString::from(reading.primary.text.clone())),
-                    )
-                    .when(reading.secondary.state != State::Blank, |d| {
-                        d.child(
-                            div()
-                                .text_size(px(26.))
-                                .text_color(c(if live { STONE } else { DIM }))
-                                .child(SharedString::from(reading.secondary.to_string())),
-                        )
+                    .child(heading(reading, pixel))
+                    .child(value(&reading.primary.text, ink, pixel))
+                    .when(second.state != State::Blank, |d| {
+                        let (number, unit) = split_unit(&second.text);
+                        let text = match second.quantity {
+                            Some(quantity) => format!("{quantity} {number} {unit}"),
+                            None => format!("{number} {unit}"),
+                        };
+                        d.child(label(text.trim(), soft, pixel))
                     })
                     .child(self.graph())
                     .when_some(self.problem.as_ref(), |d, problem| {
@@ -429,7 +447,7 @@ fn plug(found: bool) -> Div {
 }
 
 /// `Cs` on the left; frequency and modes on the right.
-fn heading(reading: &Reading) -> Div {
+fn heading(reading: &Reading, pixel: bool) -> Div {
     let quantity = reading
         .primary
         .quantity
@@ -459,13 +477,66 @@ fn heading(reading: &Reading) -> Div {
         .flex()
         .justify_between()
         .items_center()
-        .child(
-            div()
-                .text_size(px(26.))
-                .text_color(c(STONE))
-                .child(quantity),
-        )
+        .child(label(&quantity, STONE, pixel))
         .child(tags)
+}
+
+/// The value, 80 pixels high: in seven segments with the unit in the small
+/// font if `pixel` and they have glyphs, else as text.
+fn value(text: &str, ink: u32, pixel: bool) -> AnyElement {
+    let (number, unit) = split_unit(text);
+    let digits = segments::seven(number, 10).zip(segments::small(unit));
+    match digits.filter(|_| pixel) {
+        Some((digits, unit)) => div()
+            .flex()
+            .items_end()
+            .gap(px(16.))
+            .h(px(88.))
+            .child(lit(digits, 8., ink))
+            .child(lit(unit, 8., ink))
+            .into_any_element(),
+        None => div()
+            .text_size(px(80.))
+            .line_height(px(88.))
+            .text_color(c(ink))
+            .child(SharedString::from(text.to_string()))
+            .into_any_element(),
+    }
+}
+
+/// A label, about 26 pixels high: in the small font if `pixel` and it has
+/// glyphs, else as text.
+fn label(text: &str, ink: u32, pixel: bool) -> AnyElement {
+    match segments::small(text).filter(|_| pixel) {
+        Some(letters) => lit(letters, 4., ink).into_any_element(),
+        None => div()
+            .text_size(px(26.))
+            .text_color(c(ink))
+            .child(SharedString::from(text.to_string()))
+            .into_any_element(),
+    }
+}
+
+/// The lit pixels as squares `cell` wide.
+fn lit(pixels: Pixels, cell: f32, ink: u32) -> impl IntoElement {
+    let width = pixels.first().map_or(0, Vec::len) as f32 * cell;
+    let height = pixels.len() as f32 * cell;
+    canvas(
+        |_, _, _| {},
+        move |bounds, _, window, _| {
+            for (y, row) in pixels.iter().enumerate() {
+                for (x, &on) in row.iter().enumerate() {
+                    if on {
+                        let at = bounds.origin + point(px(x as f32 * cell), px(y as f32 * cell));
+                        window.paint_quad(fill(Bounds::new(at, size(px(cell), px(cell))), c(ink)));
+                    }
+                }
+            }
+        },
+    )
+    .flex_none()
+    .w(px(width))
+    .h(px(height))
 }
 
 fn tag(text: String, color: u32) -> Div {

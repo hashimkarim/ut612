@@ -7528,7 +7528,12 @@ dependencies = [
  "gpui-kit",
  "image",
  "ut612",
+ "ut612-segments",
 ]
+
+[[package]]
+name = "ut612-segments"
+version = "0.1.0"
 
 [[package]]
 name = "utf-8"

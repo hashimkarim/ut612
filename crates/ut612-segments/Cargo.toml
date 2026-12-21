@@ -1,0 +1,7 @@
+[package]
+name = "ut612-segments"
+description = "The UT612 live view's pixel font: the meter's characters as pixels"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true

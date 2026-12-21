@@ -69,15 +69,21 @@ ut612 raw            # undecoded frames
 
 ### Live view
 
-The value as large as fits, the second value, the mode, and a graph of the last
-minute, in the terminal or in a window. Both keep trying when the meter is
-unplugged or its USB mode is off: before the first reading they show which
-step is missing, and after it they grey out the last value.
+The value, the second value, the mode, and a graph of the last minute, in the
+terminal or in a window, the TUI sized to the terminal as the GUI is to its
+window. Values come in smooth text or in a pixel font like the meter's display:
+`--font pixel` or `--font smooth`, and `f` in the TUI or the button in the GUI's
+title bar switches. Both keep trying when the meter is unplugged or its USB
+mode is off: before the first reading they show which step is missing, and
+after it they grey out the last value.
 
-<p align="center"><img src="assets/gui.png" width="560" alt="ut612-gui showing Cs 87.28 µF, ESR 0.65 Ω, 120 Hz, AUTO, with a graph of the value settling"></p>
+<p align="center">
+  <img src="assets/gui.png" width="400" alt="ut612-gui in the smooth font: Cs 87.28 µF, ESR 0.65 Ω, 120 Hz, AUTO, with a graph of the value settling">
+  <img src="assets/gui-pixel.png" width="400" alt="The same in the pixel font">
+</p>
 
 ```sh
-cargo install --path crates/ut612-tui   # q quits
+cargo install --path crates/ut612-tui   # q quits, f switches the font
 cargo install --path crates/ut612-gui   # gpui: takes some minutes; Wayland only
 ```
 
@@ -184,8 +190,8 @@ UT612=1 pytest python/tests           # with the meter connected, USB mode on
 cd crates/ut612-gui && cargo test --test screenshot -- shots   # each view, as PNGs
 ```
 
-The GUI is its own workspace, so the first line leaves it out. The picture above
-is its screenshot program's, from sample readings.
+The GUI is its own workspace, so the first line leaves it out. The pictures
+above are its screenshot program's, from sample readings.
 
 To add a recording, freeze the display with HOLD (hold ENTER), note it down, and
 run `ut612 raw -n 1`.

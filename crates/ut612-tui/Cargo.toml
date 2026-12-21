@@ -13,5 +13,6 @@ path = "src/main.rs"
 
 [dependencies]
 ut612 = { path = "../ut612" }
+ut612-segments = { path = "../ut612-segments" }
 clap = { version = "4", features = ["derive", "env"] }
 ratatui = "0.30"

@@ -12,6 +12,7 @@ path = "src/main.rs"
 
 [dependencies]
 ut612 = { path = "../ut612" }
+ut612-segments = { path = "../ut612-segments" }
 clap = { version = "4", features = ["derive", "env"] }
 futures = { version = "0.3", default-features = false, features = ["std"] }
 # Wayland only, as in benchmate-view: the x11 feature is left out.
