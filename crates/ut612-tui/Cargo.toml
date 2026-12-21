@@ -15,4 +15,5 @@ path = "src/main.rs"
 ut612 = { path = "../ut612" }
 ut612-segments = { path = "../ut612-segments" }
 clap = { version = "4", features = ["derive", "env"] }
+fontdue = "0.9"
 ratatui = "0.30"

@@ -71,9 +71,10 @@ ut612 raw            # undecoded frames
 
 The value, the second value, the mode, and a graph of the last minute, in the
 terminal or in a window, the TUI sized to the terminal as the GUI is to its
-window. Values come in smooth text or in a pixel font like the meter's display:
-`--font pixel` or `--font smooth`, and `f` in the TUI or the button in the GUI's
-title bar switches. Both keep trying when the meter is unplugged or its USB
+window. Values come in a pixel font like the meter's display or in the GUI's
+smooth typeface: `--font pixel` or `--font smooth`, and `f` in the TUI or the
+button in the GUI's title bar switches. The TUI draws the smooth one with
+Unicode's sextant characters, which the terminal or its font must have. Both keep trying when the meter is unplugged or its USB
 mode is off: before the first reading they show which step is missing, and
 after it they grey out the last value.
 
@@ -201,6 +202,8 @@ run `ut612 raw -n 1`.
 The frame layout is from the "PeakTech 2170 Interface Protocol", for a meter
 with the same chipset. Four test frames and the CP2110 setup were learned from
 [rusty-UT612](https://github.com/heyalexej/rusty-UT612) (0BSD).
+The TUI's smooth font is IBM Plex Sans, under the SIL Open Font License
+([crates/ut612-tui/fonts/OFL.txt](crates/ut612-tui/fonts/OFL.txt)).
 
 ## License
 

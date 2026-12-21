@@ -1,5 +1,7 @@
 //! `ut612-tui`: the meter's readings, live, in the terminal.
 
+mod smooth;
+
 use std::collections::VecDeque;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
@@ -35,7 +37,7 @@ enum Font {
     /// In large segment letters, as on the meter's display.
     #[default]
     Pixel,
-    /// In the terminal's own font.
+    /// In large letters of the GUI's typeface.
     Smooth,
 }
 
@@ -228,15 +230,27 @@ fn draw(f: &mut Frame, screen: &Screen, t: f32) {
     // Sized to the terminal as the GUI's text is to its window: the value 88
     // of 450 pixels high, the labels 30.
     let height = f.area().height as usize;
-    let (value_rows, label_rows) = match screen.font {
-        Font::Pixel => (
-            (height * 88 + 225) / 450,
-            if height * 30 / 450 >= 2 { 3 } else { 1 },
-        ),
-        Font::Smooth => (1, 1),
+    let value_rows = (height * 88 + 225) / 450;
+    // The typeface needs four rows before small letters stay legible.
+    let label_rows = match (screen.font, height * 30 / 450) {
+        (Font::Smooth, 4..) => 4,
+        (Font::Pixel, 2..) => 3,
+        _ => 1,
     };
-    let value_sizes: Vec<Size> = (3..=value_rows).rev().map(Size::Seven).collect();
-    let label_sizes: &[Size] = if label_rows == 3 { &[Size::Small] } else { &[] };
+    let (value_sizes, label_sizes): (Vec<Size>, &[Size]) = match screen.font {
+        Font::Pixel => (
+            (3..=value_rows).rev().map(Size::Seven).collect(),
+            if label_rows == 3 { &[Size::Small] } else { &[] },
+        ),
+        Font::Smooth => (
+            (3..=value_rows).rev().map(Size::Smooth).collect(),
+            if label_rows == 4 {
+                &[Size::Smooth(4)]
+            } else {
+                &[]
+            },
+        ),
+    };
     let [heading, _, value, _, secondary, _, graph] = Layout::vertical([
         Constraint::Length(label_rows as u16),
         Constraint::Length(1),
@@ -431,6 +445,8 @@ enum Size {
     Seven(usize),
     /// The small segment font, three rows high.
     Small,
+    /// The GUI's typeface this many rows high, the unit in it too.
+    Smooth(usize),
 }
 
 /// `text` in segment letters at the first of `sizes` that fits, and `unit`
@@ -448,19 +464,26 @@ fn big(f: &mut Frame, area: Rect, text: &str, unit: &str, ink: Color, sizes: &[S
         vec![unit.to_string()]
     };
     // At each size: the unit in segments, then as plain text on the last row.
-    let choices = sizes
-        .iter()
-        .filter_map(|size| match size {
-            Size::Seven(rows) => segments::seven(text, 2 * rows),
-            Size::Small => segments::small(text),
-        })
-        .flat_map(|pixels| {
-            let rows = blocks(&pixels);
-            [small_unit.clone(), Some(plain.clone())]
+    let whole = format!("{text} {unit}");
+    let choices = sizes.iter().flat_map(|size| {
+        let (rows, units) = match size {
+            Size::Seven(rows) => (segments::seven(text, 2 * rows).map(|p| blocks(&p)), true),
+            Size::Small => (segments::small(text).map(|p| blocks(&p)), true),
+            Size::Smooth(rows) => (smooth::text(whole.trim(), *rows), false),
+        };
+        let units = if units {
+            vec![small_unit.clone(), Some(plain.clone())]
+        } else {
+            vec![Some(vec![])]
+        };
+        rows.into_iter().flat_map(move |rows| {
+            units
+                .clone()
                 .into_iter()
                 .flatten()
                 .map(move |u| (rows.clone(), u))
-        });
+        })
+    });
     let fits = |(rows, unit): &(Vec<String>, Vec<String>)| {
         let unit_width = unit.first().map_or(0, |r| r.chars().count() + 1);
         rows.len() <= area.height as usize
@@ -468,7 +491,7 @@ fn big(f: &mut Frame, area: Rect, text: &str, unit: &str, ink: Color, sizes: &[S
     };
     let Some((rows, unit_rows)) = choices.into_iter().find(fits) else {
         let plain = Line::from(format!("{text} {unit}").trim().to_string()).fg(ink);
-        let bold = matches!(sizes.first(), Some(Size::Seven(_)));
+        let bold = matches!(sizes.first(), Some(Size::Seven(_) | Size::Smooth(_)));
         f.render_widget(if bold { plain.bold() } else { plain }, area);
         return;
     };
