@@ -17,3 +17,5 @@ ut612-segments = { path = "../ut612-segments" }
 clap = { version = "4", features = ["derive", "env"] }
 fontdue = "0.9"
 ratatui = "0.30"
+ratatui-image = { version = "12", default-features = false, features = ["crossterm"] }
+image = { version = "0.25", default-features = false }

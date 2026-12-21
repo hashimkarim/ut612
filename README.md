@@ -73,9 +73,10 @@ The value, the second value, the mode, and a graph of the last minute, in the
 terminal or in a window, the TUI sized to the terminal as the GUI is to its
 window. Values come in a pixel font like the meter's display or in the GUI's
 smooth typeface: `--font pixel` or `--font smooth`, and `f` in the TUI or the
-button in the GUI's title bar switches. The TUI draws the smooth one with
-Unicode's sextant characters, which the terminal or its font must have. Both keep trying when the meter is unplugged or its USB
-mode is off: before the first reading they show which step is missing, and
+button in the GUI's title bar switches. The TUI draws the smooth one as
+pictures in terminals that show them (kitty's protocol or sixel, as in Ghostty,
+kitty, WezTerm), and elsewhere, as in tmux, with Unicode's sextant characters.
+Both keep trying when the meter is unplugged or its USB mode is off: before the first reading they show which step is missing, and
 after it they grey out the last value.
 
 <p align="center">

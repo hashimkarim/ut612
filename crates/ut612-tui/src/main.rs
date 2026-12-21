@@ -2,7 +2,7 @@
 
 mod smooth;
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -15,6 +15,8 @@ use ratatui::symbols::Marker;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Axis, Block, Borders, Chart, Dataset, GraphType, Paragraph, Wrap};
 use ratatui::{DefaultTerminal, Frame};
+use ratatui_image::picker::{Picker, ProtocolType};
+use ratatui_image::{Image, Resize, protocol::Protocol};
 use ut612::{Meter, Reading, State};
 use ut612_segments::{self as segments, Pixels, split_unit};
 
@@ -56,9 +58,13 @@ const PROBLEM: Color = Color::Rgb(0xff, 0x7e, 0x77);
 
 fn main() -> std::io::Result<()> {
     let Cli { device, font } = Cli::parse();
+    // Asked before anything reads the keyboard, as the answer comes that way.
+    let picker = Picker::from_query_stdio()
+        .ok()
+        .filter(|p| p.protocol_type() != ProtocolType::Halfblocks);
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || follow(device, tx));
-    ratatui::run(|terminal| run(terminal, rx, font))
+    ratatui::run(|terminal| run(terminal, rx, font, picker))
 }
 
 /// What the reading thread found.
@@ -156,17 +162,72 @@ impl Screen {
     }
 }
 
-fn run(terminal: &mut DefaultTerminal, rx: Receiver<News>, font: Font) -> std::io::Result<()> {
+/// Text drawn as pictures, for terminals that show them.
+#[derive(Default)]
+struct Pictures {
+    picker: Option<Picker>,
+    /// The last ones drawn, as the terminal takes them.
+    made: HashMap<(String, Color, u32, Rect), Protocol>,
+}
+
+impl Pictures {
+    /// `text` in `area` as a smooth picture, `px` pixels high from capital to
+    /// descender, at most. False if the terminal shows no pictures.
+    fn draw(&mut self, f: &mut Frame, area: Rect, text: &str, ink: Color, px: f32) -> bool {
+        let Some(picker) = &self.picker else {
+            return false;
+        };
+        let cell = picker.font_size();
+        // As wide as the text, so what is beside it stays clear.
+        let wide = smooth::width(text, px).unwrap_or(0.) / f32::from(cell.width.max(1));
+        let area = Rect {
+            width: area.width.min(wide.ceil() as u16 + 1),
+            ..area
+        };
+        let key = (text.to_string(), ink, px as u32, area);
+        if !self.made.contains_key(&key) {
+            let size = (
+                u32::from(area.width * cell.width),
+                u32::from(area.height * cell.height),
+            );
+            let Some(image) = smooth::image(text, px, size, ink, NIGHT) else {
+                return false;
+            };
+            let Ok(protocol) = picker.new_protocol(image.into(), area.into(), Resize::Fit(None))
+            else {
+                return false;
+            };
+            // Values change five times a second: keep only recent ones.
+            if self.made.len() > 32 {
+                self.made.clear();
+            }
+            self.made.insert(key.clone(), protocol);
+        }
+        f.render_widget(Image::new(&self.made[&key]), area);
+        true
+    }
+}
+
+fn run(
+    terminal: &mut DefaultTerminal,
+    rx: Receiver<News>,
+    font: Font,
+    picker: Option<Picker>,
+) -> std::io::Result<()> {
     let mut screen = Screen {
         font,
         ..Screen::default()
+    };
+    let mut pictures = Pictures {
+        picker,
+        ..Pictures::default()
     };
     let start = Instant::now();
     loop {
         for news in rx.try_iter() {
             screen.take(news);
         }
-        terminal.draw(|f| draw(f, &screen, start.elapsed().as_secs_f32()))?;
+        terminal.draw(|f| draw(f, &screen, &mut pictures, start.elapsed().as_secs_f32()))?;
         if event::poll(Duration::from_millis(100))?
             && let Event::Key(key) = event::read()?
         {
@@ -189,7 +250,7 @@ fn run(terminal: &mut DefaultTerminal, rx: Receiver<News>, font: Font) -> std::i
 }
 
 /// The screen, `t` seconds after start for what moves.
-fn draw(f: &mut Frame, screen: &Screen, t: f32) {
+fn draw(f: &mut Frame, screen: &Screen, pictures: &mut Pictures, t: f32) {
     f.render_widget(Block::new().bg(NIGHT).fg(INK), f.area());
     let live = screen.problem.is_none() && screen.reading.is_some();
     let [bar, _, body, _, foot] = Layout::vertical([
@@ -231,8 +292,15 @@ fn draw(f: &mut Frame, screen: &Screen, t: f32) {
     // of 450 pixels high, the labels 30.
     let height = f.area().height as usize;
     let value_rows = (height * 88 + 225) / 450;
-    // The typeface needs four rows before small letters stay legible.
+    // As pictures, text is the GUI's size: the value 80 pixels, labels 26.
+    let picture = (screen.font == Font::Smooth)
+        .then_some(pictures.picker.as_ref())
+        .flatten()
+        .map(|p| f32::from(p.font_size().height) * height as f32 / 450.);
+    // In sextants, the typeface needs four rows before small letters stay
+    // legible.
     let label_rows = match (screen.font, height * 30 / 450) {
+        _ if picture.is_some() => (height * 30).div_ceil(450).max(1),
         (Font::Smooth, 4..) => 4,
         (Font::Pixel, 2..) => 3,
         _ => 1,
@@ -267,10 +335,18 @@ fn draw(f: &mut Frame, screen: &Screen, t: f32) {
         .quantity
         .map(|q| q.to_string())
         .unwrap_or_default();
-    big(f, heading, &quantity, "", soft, label_sizes);
+    let mut big = |f: &mut Frame, area, text: &str, unit: &str, ink, sizes: &[Size], gui_px| {
+        let whole = format!("{text} {unit}");
+        let drawn =
+            picture.is_some_and(|scale| pictures.draw(f, area, whole.trim(), ink, scale * gui_px));
+        if !drawn {
+            big(f, area, text, unit, ink, sizes);
+        }
+    };
+    big(f, heading, &quantity, "", soft, label_sizes, 26.);
     f.render_widget(tags(reading).right_aligned(), heading);
     let (number, unit) = split_unit(&reading.primary.text);
-    big(f, value, number, unit, ink, &value_sizes);
+    big(f, value, number, unit, ink, &value_sizes, 80.);
     let second = &reading.secondary;
     if second.state != State::Blank {
         let (number, unit) = split_unit(&second.text);
@@ -278,7 +354,7 @@ fn draw(f: &mut Frame, screen: &Screen, t: f32) {
             Some(quantity) => format!("{quantity} {number}"),
             None => number.to_string(),
         };
-        big(f, secondary, &text, unit, soft, label_sizes);
+        big(f, secondary, &text, unit, soft, label_sizes, 26.);
     }
     trend(f, graph, &screen.trend);
 }
@@ -529,7 +605,8 @@ fn blocks(pixels: &Pixels) -> Vec<String> {
 /// The primary value over the last readings, between the lowest and highest,
 /// with each one's text above and below.
 fn trend(f: &mut Frame, area: Rect, trend: &VecDeque<(f64, String)>) {
-    if area.height < 5 || trend.is_empty() {
+    // With nothing to plot, the frame and "now" still show, as in the GUI.
+    if area.height < 5 {
         return;
     }
     let [high_label, plot, low_label] = Layout::vertical([
@@ -538,7 +615,16 @@ fn trend(f: &mut Frame, area: Rect, trend: &VecDeque<(f64, String)>) {
         Constraint::Length(1),
     ])
     .areas(area);
-    let (low, high) = trend.iter().fold((&trend[0], &trend[0]), |(lo, hi), p| {
+    f.render_widget(Line::from("now").fg(DIM).right_aligned(), low_label);
+    let frame = Block::new()
+        .borders(Borders::TOP | Borders::BOTTOM)
+        .border_style(Style::new().fg(HAIRLINE));
+    let inside = frame.inner(plot);
+    f.render_widget(frame, plot);
+    let Some(first) = trend.front() else {
+        return;
+    };
+    let (low, high) = trend.iter().fold((first, first), |(lo, hi), p| {
         (
             if p.0 < lo.0 { p } else { lo },
             if p.0 > hi.0 { p } else { hi },
@@ -546,13 +632,6 @@ fn trend(f: &mut Frame, area: Rect, trend: &VecDeque<(f64, String)>) {
     });
     f.render_widget(Line::from(high.1.as_str()).fg(DIM), high_label);
     f.render_widget(Line::from(low.1.as_str()).fg(DIM), low_label);
-    f.render_widget(Line::from("now").fg(DIM).right_aligned(), low_label);
-
-    let frame = Block::new()
-        .borders(Borders::TOP | Borders::BOTTOM)
-        .border_style(Style::new().fg(HAIRLINE));
-    let inside = frame.inner(plot);
-    f.render_widget(frame, plot);
     if trend.len() < 2 {
         return;
     }
@@ -606,7 +685,9 @@ mod tests {
 
     fn text(screen: &Screen) -> String {
         let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
-        terminal.draw(|f| draw(f, screen, 0.0)).unwrap();
+        terminal
+            .draw(|f| draw(f, screen, &mut Pictures::default(), 0.0))
+            .unwrap();
         let buffer = terminal.backend().buffer();
         (0..buffer.area.height)
             .map(|y| {

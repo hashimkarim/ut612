@@ -1,9 +1,12 @@
 //! Large text in the GUI's typeface, IBM Plex Sans: rasterized, then drawn
-//! with sextants, which split a character cell into two columns of three.
+//! with sextants, which split a character cell into two columns of three, or
+//! as a picture for terminals that show them.
 
 use std::sync::LazyLock;
 
 use fontdue::{Font, FontSettings};
+use image::{Rgb, RgbImage};
+use ratatui::style::Color;
 
 // SIL OFL (fonts/OFL.txt)
 static FONT: LazyLock<Option<Font>> = LazyLock::new(|| {
@@ -30,27 +33,15 @@ pub fn text(text: &str, rows: usize) -> Option<Vec<String>> {
     let px = height as f32 / (cap + descent);
     let baseline = (cap * px).round() as i32;
 
-    let glyphs: Vec<_> = text.chars().map(|c| font.rasterize(c, px)).collect();
-    let width: f32 = glyphs.iter().map(|(m, _)| m.advance_width).sum();
-    let columns = (width.ceil() as usize).div_ceil(CELL_W) + 1;
-    let mut coverage = vec![vec![0u8; columns * CELL_W]; height];
-    let mut pen = 0.;
-    for (metrics, bitmap) in &glyphs {
-        let left = (pen as i32) + metrics.xmin;
-        let top = baseline - metrics.ymin - metrics.height as i32;
-        for (i, &value) in bitmap.iter().enumerate() {
-            let x = left + (i % metrics.width.max(1)) as i32;
-            let y = top + (i / metrics.width.max(1)) as i32;
-            if let Some(pixel) = usize::try_from(y)
-                .ok()
-                .zip(usize::try_from(x).ok())
-                .and_then(|(y, x)| coverage.get_mut(y)?.get_mut(x))
-            {
-                *pixel = (*pixel).max(value);
-            }
-        }
-        pen += metrics.advance_width;
-    }
+    let (coverage, width) = coverage(font, text, px, height, baseline);
+    let columns = width.div_ceil(CELL_W) + 1;
+    let coverage: Vec<Vec<u8>> = coverage
+        .into_iter()
+        .map(|mut row| {
+            row.resize(columns * CELL_W, 0);
+            row
+        })
+        .collect();
 
     let mut lines: Vec<String> = (0..rows)
         .map(|row| {
@@ -85,6 +76,81 @@ pub fn text(text: &str, rows: usize) -> Option<Vec<String>> {
         *line = line.chars().take(used).collect();
     }
     Some(lines)
+}
+
+/// `text` as a picture `size` pixels wide and high, smoothed, in `ink` on
+/// `back`: at a font size of `px`, as the GUI's text, smaller if it would not
+/// fit the width, and centred in the height. `None` if the font lacks a character.
+pub fn image(text: &str, px: f32, size: (u32, u32), ink: Color, back: Color) -> Option<RgbImage> {
+    let font = FONT.as_ref()?;
+    if !text.chars().all(|c| c == ' ' || font.has_glyph(c)) {
+        return None;
+    }
+    let (w, h) = (size.0 as usize, size.1 as usize);
+    let cap = font.metrics('8', 100.).height as f32 / 100.;
+    let descent = -font.horizontal_line_metrics(100.)?.descent / 100.;
+    let px = px.min(px * w as f32 / width(text, px).unwrap_or(1.).max(1.));
+    let baseline = ((h as f32 - (cap + descent) * px) / 2. + cap * px).round() as i32;
+    let (coverage, _) = coverage(font, text, px, h, baseline);
+    let (ink, back) = (rgb(ink), rgb(back));
+    Some(RgbImage::from_fn(size.0, size.1, |x, y| {
+        let a = coverage[y as usize]
+            .get(x as usize)
+            .map_or(0, |&a| u16::from(a));
+        Rgb(std::array::from_fn(|i| {
+            ((u16::from(ink[i]) * a + u16::from(back[i]) * (255 - a)) / 255) as u8
+        }))
+    }))
+}
+
+/// How wide `text` is at a font size of `px`, in pixels.
+pub fn width(text: &str, px: f32) -> Option<f32> {
+    let font = FONT.as_ref()?;
+    Some(
+        text.chars()
+            .map(|c| font.metrics(c, px).advance_width)
+            .sum(),
+    )
+}
+
+fn rgb(color: Color) -> [u8; 3] {
+    match color {
+        Color::Rgb(r, g, b) => [r, g, b],
+        _ => [255; 3],
+    }
+}
+
+/// How much of each pixel `text` covers, `height` rows of pixels with the
+/// baseline on row `baseline`, and how many pixels wide it is.
+fn coverage(
+    font: &Font,
+    text: &str,
+    px: f32,
+    height: usize,
+    baseline: i32,
+) -> (Vec<Vec<u8>>, usize) {
+    let glyphs: Vec<_> = text.chars().map(|c| font.rasterize(c, px)).collect();
+    let width: f32 = glyphs.iter().map(|(m, _)| m.advance_width).sum();
+    let width = width.ceil() as usize + 1;
+    let mut coverage = vec![vec![0u8; width]; height];
+    let mut pen = 0.;
+    for (metrics, bitmap) in &glyphs {
+        let left = (pen as i32) + metrics.xmin;
+        let top = baseline - metrics.ymin - metrics.height as i32;
+        for (i, &value) in bitmap.iter().enumerate() {
+            let x = left + (i % metrics.width.max(1)) as i32;
+            let y = top + (i / metrics.width.max(1)) as i32;
+            if let Some(pixel) = usize::try_from(y)
+                .ok()
+                .zip(usize::try_from(x).ok())
+                .and_then(|(y, x)| coverage.get_mut(y)?.get_mut(x))
+            {
+                *pixel = (*pixel).max(value);
+            }
+        }
+        pen += metrics.advance_width;
+    }
+    (coverage, width)
 }
 
 /// The sextant with these parts lit: bit 0 the top left, 1 the top right, and
